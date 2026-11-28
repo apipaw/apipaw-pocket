@@ -190,12 +190,75 @@ async function isTruncated(locator) {
   return locator.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
 }
 
+/**
+ * 模型选择器触发框的版式测量（纯几何，不看截图）。
+ *
+ * 返回：
+ *   nameRect    —— 模型名文本块
+ *   badgeRect   —— 标签胶囊行（窄屏）/ 右侧胶囊列（宽屏）
+ *   chevronRect —— 下拉箭头 ▾
+ *   selRect     —— 触发框整体
+ *   lines       —— 模型名实际占了几行（按 computed line-height 折算）
+ */
+async function measureSelector(page) {
+  return page.evaluate(() => {
+    const nameEl = document.querySelector('#apx-model-selector-value');
+    const selEl = document.querySelector('[data-testid="playground-model-selector"]');
+    const badgeEl =
+      document.querySelector('[data-testid="playground-model-selector-badges"]') ||
+      document.querySelector('[data-testid="playground-model-selector-right"]');
+    if (!nameEl || !selEl || !badgeEl) return null;
+
+    const r = (el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, right: b.right };
+    };
+    // 箭头：窄屏在「名称行」里，宽屏在「右侧胶囊列」里
+    let chevronEl = null;
+    const nameCol = nameEl.parentElement;
+    const nameRow = nameCol ? nameCol.parentElement : null;
+    if (nameRow) {
+      const kids = Array.from(nameRow.children || []);
+      for (const k of kids) {
+        if (k !== nameCol && (k.textContent || '').trim() === '▾') chevronEl = k;
+      }
+    }
+    if (!chevronEl && badgeEl) {
+      const kids = Array.from(badgeEl.children || []);
+      for (const k of kids) {
+        if ((k.textContent || '').trim() === '▾') chevronEl = k;
+      }
+    }
+    const cs = getComputedStyle(nameEl);
+    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2 || 20;
+    return {
+      nameRect: r(nameEl),
+      badgeRect: r(badgeEl),
+      chevronRect: chevronEl ? r(chevronEl) : null,
+      selRect: r(selEl),
+      lines: Math.max(1, Math.round(r(nameEl).height / lh)),
+      text: (nameEl.textContent || '').trim(),
+    };
+  });
+}
+
+/** 在弹层里选中某个模型（按 id），并关掉弹层 */
+async function selectModel(page, modelId) {
+  await page.locator('[data-testid="playground-card"]').locator('text=推理模型').first().click();
+  await sleep(700);
+  const item = page.locator(`[data-testid="playground-model-item-${modelId}"]`).first();
+  if (!(await item.count())) return false;
+  await item.click();
+  await sleep(700);
+  return true;
+}
+
 // ----------------- 主流程 -----------------
 
-async function runViewport(browser, vp) {
-  console.log(`\n[${vp.name} ${vp.width}x${vp.height}]`);
+/** 起一个带 hermetic mock 的页面（窄屏 / 桌面共用同一套伪数据） */
+async function setupPage(browser, viewport) {
   const context = await browser.newContext({
-    viewport: { width: vp.width, height: vp.height },
+    viewport,
     deviceScaleFactor: 1,
     locale: 'zh-CN',
   });
@@ -237,6 +300,12 @@ async function runViewport(browser, vp) {
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'commit', timeout: 90000 });
   await page.waitForSelector('[data-testid="playground-card"]', { timeout: 90000 });
   await sleep(2500);
+  return { context, page, errors };
+}
+
+async function runViewport(browser, vp) {
+  console.log(`\n[${vp.name} ${vp.width}x${vp.height}]`);
+  const { context, page, errors } = await setupPage(browser, { width: vp.width, height: vp.height });
 
   // ---- ② 默认模型必须是**在线**的 ----
   const selValue = (await page.locator('#apx-model-selector-value').first().innerText().catch(() => '')) || '';
@@ -414,6 +483,94 @@ async function runViewport(browser, vp) {
     );
   }
 
+  // ---- ⑤ 窄屏：模型选择触发框改成「上下两行」（名称独占第一行，胶囊下沉第二行）----
+  for (const m of [
+    { id: 'apipaw-auto', label: 'APIPaw Smart Router' },
+    { id: 'apipaw-moa', label: 'APIPaw MoA' },
+  ]) {
+    const picked = await selectModel(page, m.id);
+    if (!picked) {
+      check(`⑤ 选中 ${m.label}`, false, '弹层里没有该模型条目');
+      continue;
+    }
+    const mm = await measureSelector(page);
+    if (!mm) {
+      check(`⑤ ${m.label} 模型选择器版式可测`, false, '未找到选择器元素');
+      continue;
+    }
+    const name = mm.nameRect;
+    const badge = mm.badgeRect;
+    const sel = mm.selRect;
+    check(
+      `⑤ ${m.label} 模型名不被挤成碎断行（≤ 2 行）`,
+      mm.lines <= 2,
+      `${mm.lines} 行 / "${mm.text}"`,
+    );
+    check(
+      `⑤ ${m.label} 模型名宽度充足（≥ 触发框 70%）`,
+      name.width >= sel.width * 0.7,
+      `name=${Math.round(name.width)}px / selector=${Math.round(sel.width)}px`,
+    );
+    check(
+      `⑤ ${m.label} 标签胶囊整排移到名称下方且不重叠`,
+      badge.top >= name.bottom - 2,
+      `name.bottom=${Math.round(name.bottom)} badge.top=${Math.round(badge.top)}`,
+    );
+    check(
+      `⑤ ${m.label} 胶囊行与名称左对齐`,
+      Math.abs(badge.x - name.x) <= 3,
+      `name.x=${Math.round(name.x)} badge.x=${Math.round(badge.x)}`,
+    );
+    check(
+      `⑤ ${m.label} 下拉箭头留在第一行最右`,
+      !!mm.chevronRect && mm.chevronRect.top <= name.bottom && mm.chevronRect.right >= sel.right - 32,
+      mm.chevronRect
+        ? `chevron top=${Math.round(mm.chevronRect.top)} right=${Math.round(mm.chevronRect.right)}`
+        : '未找到箭头',
+    );
+  }
+
+  check('无 JS 运行时错误', errors.length === 0, errors.slice(0, 2).join(' | '));
+
+  await context.close();
+}
+
+/**
+ * 桌面端（1280×800）**零回归**复核：
+ * 窄屏的两行版只对 < 768px 生效，宽屏必须仍是「左名称 + 右胶囊」单行并排。
+ */
+async function runDesktop(browser) {
+  const vp = { width: 1280, height: 800 };
+  console.log(`\n[Desktop ${vp.width}x${vp.height}]`);
+  const { context, page, errors } = await setupPage(browser, vp);
+
+  for (const m of [
+    { id: 'apipaw-auto', label: 'APIPaw Smart Router' },
+    { id: 'apipaw-moa', label: 'APIPaw MoA' },
+  ]) {
+    const picked = await selectModel(page, m.id);
+    if (!picked) {
+      check(`⑤ 桌面 选中 ${m.label}`, false, '弹层里没有该模型条目');
+      continue;
+    }
+    const mm = await measureSelector(page);
+    if (!mm) {
+      check(`⑤ 桌面 ${m.label} 选择器版式可测`, false, '未找到选择器元素');
+      continue;
+    }
+    const name = mm.nameRect;
+    const badge = mm.badgeRect;
+    check(
+      `⑤ 桌面 ${m.label} 仍是「左名称 + 右胶囊」单行并排`,
+      badge.x >= name.right - 4 && badge.bottom >= name.top,
+      `name.right=${Math.round(name.right)} badge.x=${Math.round(badge.x)}`,
+    );
+    check(
+      `⑤ 桌面 ${m.label} 模型名零省略号`,
+      !(await isTruncated(page.locator('#apx-model-selector-value').first())),
+      mm.text,
+    );
+  }
   check('无 JS 运行时错误', errors.length === 0, errors.slice(0, 2).join(' | '));
 
   await context.close();
@@ -430,6 +587,7 @@ async function main() {
     for (const vp of VIEWPORTS) {
       await runViewport(browser, vp);
     }
+    await runDesktop(browser);
   } finally {
     await browser.close();
     server.close();

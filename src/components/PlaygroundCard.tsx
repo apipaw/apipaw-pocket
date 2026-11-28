@@ -1541,6 +1541,52 @@ export OPENAI_API_KEY=paw-sk-xxxxxx`;
     </>
   );
 
+  // ---------------------------------------------------------------------------
+  // 模型选择器的三块内容（窄屏两行版与宽屏并排版**共用同一份节点**，杜绝两处漂移）
+  // ---------------------------------------------------------------------------
+  const modelNameText = modelsLoading
+    ? '加载中...'
+    : activeModel
+      ? activeModel.display_name
+      : modelsError
+        ? '模型目录不可用'
+        : '未选择模型';
+
+  const scenarioBadgeNode = activeModel ? (
+    <View
+      style={[
+        styles.scenarioBadge,
+        isMobile && styles.badgeNoMargin,
+        scenarioOf(activeModel) === 'B' ? styles.scenarioBadgeB : styles.scenarioBadgeA,
+      ]}
+      testID="playground-scenario-badge"
+    >
+      <Text style={styles.scenarioBadgeText}>
+        {scenarioOf(activeModel) === 'B'
+          ? `场景B · 版税 ${(royaltyRateOf(activeModel) * 100).toFixed(0)}%`
+          : isMoaModel(activeModel)
+            ? '协同路由 · 多节点深度思考'
+            : activeModel.is_virtual
+              ? '智能路由 · 自动优选'
+              : '场景A · 开源基础'}
+      </Text>
+    </View>
+  ) : null;
+
+  const tierBadgeNode = activeModel ? (
+    <View style={[styles.tierBadge, activeModel.tier === 'CREATOR' ? styles.tierBadgeCreator : styles.tierBadgeBase]}>
+      <Text style={styles.tierBadgeText}>
+        {isMoaModel(activeModel)
+          ? '多节点协同'
+          : activeModel.is_virtual
+            ? '智能优选路由'
+            : activeModel.tier === 'CREATOR'
+              ? '社区创作者'
+              : '开源基础'}
+      </Text>
+    </View>
+  ) : null;
+
   return (
     <View style={styles.card} testID="playground-card" id="apx-glass-playground">
       <View style={styles.cardHeader}>
@@ -1559,60 +1605,48 @@ export OPENAI_API_KEY=paw-sk-xxxxxx`;
         </TouchableOpacity>
       </View>
 
-      {/* 模型选择器 */}
+      {/* 模型选择器 —— 窄屏（< 768px）改成**上下两行**：
+            第一行 = 模型名称独占整行可用宽度（flex:1），最右侧只留 ▾；
+            第二行 = 两个标签胶囊整体移到名称正下方，横向左对齐、可换行。
+            宽屏沿用原「左名称 + 右胶囊」并排排版，零变化。 */}
       <TouchableOpacity
-        style={styles.modelSelector}
+        style={[styles.modelSelector, isMobile && styles.modelSelectorMobile]}
         onPress={() => setPickerOpen(true)}
         activeOpacity={0.75}
         disabled={modelsLoading}
+        testID="playground-model-selector"
       >
-        <View style={styles.modelSelectorLeft}>
-          <Text style={styles.modelSelectorLabel}>推理模型</Text>
-          <Text style={styles.modelSelectorValue} id="apx-model-selector-value">
-            {modelsLoading
-              ? '加载中...'
-              : activeModel
-                ? activeModel.display_name
-                : modelsError
-                  ? '模型目录不可用'
-                  : '未选择模型'}
-          </Text>
-        </View>
-        <View style={styles.modelSelectorRight}>
-          {activeModel && (
-            <View
-              style={[
-                styles.scenarioBadge,
-                scenarioOf(activeModel) === 'B' ? styles.scenarioBadgeB : styles.scenarioBadgeA,
-              ]}
-              testID="playground-scenario-badge"
-            >
-              <Text style={styles.scenarioBadgeText}>
-                {scenarioOf(activeModel) === 'B'
-                  ? `场景B · 版税 ${(royaltyRateOf(activeModel) * 100).toFixed(0)}%`
-                  : isMoaModel(activeModel)
-                    ? '协同路由 · 多节点深度思考'
-                    : activeModel.is_virtual
-                      ? '智能路由 · 自动优选'
-                      : '场景A · 开源基础'}
+        {isMobile ? (
+          <>
+            <View style={styles.modelSelectorMobileTop}>
+              <View style={styles.modelSelectorLeft}>
+                <Text style={styles.modelSelectorLabel}>推理模型</Text>
+                <Text style={styles.modelSelectorValue} id="apx-model-selector-value" numberOfLines={2}>
+                  {modelNameText}
+                </Text>
+              </View>
+              <Text style={styles.modelSelectorChevron}>▾</Text>
+            </View>
+            <View style={styles.modelSelectorBadges} testID="playground-model-selector-badges">
+              {scenarioBadgeNode}
+              {tierBadgeNode}
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={styles.modelSelectorLeft}>
+              <Text style={styles.modelSelectorLabel}>推理模型</Text>
+              <Text style={styles.modelSelectorValue} id="apx-model-selector-value">
+                {modelNameText}
               </Text>
             </View>
-          )}
-          {activeModel && (
-            <View style={[styles.tierBadge, activeModel.tier === 'CREATOR' ? styles.tierBadgeCreator : styles.tierBadgeBase]}>
-              <Text style={styles.tierBadgeText}>
-                {isMoaModel(activeModel)
-                  ? '多节点协同'
-                  : activeModel.is_virtual
-                    ? '智能优选路由'
-                    : activeModel.tier === 'CREATOR'
-                      ? '社区创作者'
-                      : '开源基础'}
-              </Text>
+            <View style={styles.modelSelectorRight} testID="playground-model-selector-right">
+              {scenarioBadgeNode}
+              {tierBadgeNode}
+              <Text style={styles.modelSelectorChevron}>▾</Text>
             </View>
-          )}
-          <Text style={styles.modelSelectorChevron}>▾</Text>
-        </View>
+          </>
+        )}
       </TouchableOpacity>
 
       {modelsError && (
@@ -2023,6 +2057,26 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   modelSelectorLeft: { flex: 1 },
+  // ---- 窄屏（< 768px）模型选择器：上下两行 ----
+  // 之前是「左名称 + 右胶囊」单行并排：两个长胶囊（协同路由 · 多节点深度思考 /
+  // 多节点协同）会吃掉约 70% 宽度，把模型名挤成 3~4 行碎断字。
+  // 现在第一行只放名称（flex:1）+ 最右 ▾，胶囊整体下沉到第二行横向左对齐。
+  modelSelectorMobile: { flexDirection: 'column', alignItems: 'stretch' },
+  modelSelectorMobileTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  modelSelectorBadges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+  },
+  /** 窄屏胶囊间距交给 gap 管，去掉旧并排布局留下的右边距 */
+  badgeNoMargin: { marginRight: 0 },
   modelSelectorLabel: {
     color: colors.textSecondary,
     fontSize: fontSize.sm,
