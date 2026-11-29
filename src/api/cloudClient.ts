@@ -371,6 +371,18 @@ export interface ModelInfo {
   royalty_rate?: number;
   /** 阶段五 P1 · 版税模式（RATE = 按比例；ABSOLUTE 为预留位，当前不实现）。 */
   royalty_mode?: string;
+  /**
+   * 阶段二十七 P0 · 卖家自带模型：
+   * ``hosting_policy`` = ``creator_only``（卖家自托管，权重不出本机）
+   *                     | ``public_pull``（公开分发，节点可拉取）；
+   * ``listing_status`` = ``active`` | ``pending`` | ``delisted``；
+   * ``is_creator_listed`` = 该模型来自卖家自带上架流程。
+   *
+   * ⚠️ 老网关不下发这三个字段 ⇒ 按 undefined 处理（行为与今天一致）。
+   */
+  hosting_policy?: 'creator_only' | 'public_pull' | string;
+  listing_status?: 'active' | 'pending' | 'delisted' | string;
+  is_creator_listed?: boolean;
 }
 
 export interface ModelListResponse {
@@ -648,6 +660,10 @@ export interface RoyaltyModelStat {
   total_tokens: number;
   royalty_usd: number;
   royalty_paw: number;
+  /** 阶段二十七 P0：托管方式（creator_only=卖家自托管 / public=公开分发） */
+  hosting_policy?: string;
+  /** 阶段二十七 P0：上架状态（active / pending / delisted） */
+  listing_status?: string;
 }
 
 export interface RoyaltyHour {
@@ -914,6 +930,16 @@ export interface RecommendedModelInfo {
   online_nodes: number;
   /** online_nodes > 0 */
   recommended: boolean;
+  /**
+   * 阶段二十七 P0 · 卖家自带模型的托管与权重来源信息。
+   * ⚠️ 老网关不下发 ⇒ 全部 undefined（前端按"未知"处理，不做任何假设）。
+   */
+  hosting_policy?: 'creator_only' | 'public_pull' | string;
+  listing_status?: 'active' | 'pending' | 'delisted' | string;
+  /** 权重来源：``self-hosted`` 或 Ollama tag / .gguf / .safetensors 外链 */
+  source_ref?: string;
+  /** 权重 SHA-256（64 位小写十六进制；公开分发模式才有） */
+  weights_sha256?: string;
 }
 
 export interface RecommendedModelsResponse {
