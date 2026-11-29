@@ -662,9 +662,15 @@ const PlaygroundCard: React.FC = () => {
       .then((res) => {
         if (!active) return;
         setModelsError(null);
-        setModels(res.data);
-        if (res.data.length > 0 && !res.data.some((m) => m.id === selectedModelId)) {
-          setSelectedModelId(res.data[0].id);
+        // 阶段二十七 P0：**已下架（delisted）的模型一律不渲染**。
+        // 网关侧 ``/v1/models`` 已经过滤过一次，这里是**前端兜底** ——
+        // 万一老网关/缓存把下架模型带下来，也不能让它出现在选择器里。
+        const visible = (res.data || []).filter(
+          (m) => String(m.listing_status || 'active').toLowerCase() !== 'delisted',
+        );
+        setModels(visible);
+        if (visible.length > 0 && !visible.some((m) => m.id === selectedModelId)) {
+          setSelectedModelId(visible[0].id);
         }
       })
       .catch((e) => {
@@ -829,10 +835,26 @@ const PlaygroundCard: React.FC = () => {
   // 口径：**只有明确查到 online_nodes === 0 的真实模型**才归入「离线」分组；
   // 查不到（不在推荐列表里）⇒ 视为「未知」，留在主列表 —— 绝不误伤。
   // 虚拟条目（Smart Router / MoA）恒在主列表（它们按在线节点动态派单）。
-  const onlineModels = useMemo(
-    () => models.filter((m) => isVirtualModel(m) || onlineCounts[m.id] !== 0),
-    [models, onlineCounts],
-  );
+  //
+  // 阶段二十七 P0 · 卖家自带模型（``is_creator_listed``）：
+  //   · **在线组**里，创作者模型按「在线节点数」**从多到少**排前面 ——
+  //     节点多的卖家模型才是真的"现在就能跑"，排前面省得买家逐个试；
+  //   · **离线组**（在线节点数 = 0）保持折叠，创作者模型同样归入其中
+  //     —— 与其它离线模型一致，不单独开一堆分组。
+  //   · 虚拟条目永远在最前（行为不变）。
+  const onlineModels = useMemo(() => {
+    const list = models.filter((m) => isVirtualModel(m) || onlineCounts[m.id] !== 0);
+    const virtual = list.filter((m) => isVirtualModel(m));
+    const creator = list
+      .filter((m) => !isVirtualModel(m) && m.is_creator_listed)
+      .sort(
+        (a, b) =>
+          (onlineCounts[b.id] ?? 0) - (onlineCounts[a.id] ?? 0) ||
+          a.id.localeCompare(b.id),
+      );
+    const rest = list.filter((m) => !isVirtualModel(m) && !m.is_creator_listed);
+    return [...virtual, ...creator, ...rest];
+  }, [models, onlineCounts]);
   const offlineModels = useMemo(
     () => models.filter((m) => !isVirtualModel(m) && onlineCounts[m.id] === 0),
     [models, onlineCounts],
@@ -874,6 +896,10 @@ const PlaygroundCard: React.FC = () => {
                 : onlineCount > 0
                   ? `${onlineCount} 个在线节点`
                   : '暂无在线节点（选中后将排队等待节点上线）'}
+            {/* 阶段二十七 P0：卖家自带模型的托管方式（自托管 / 公开分发）*/}
+            {model.is_creator_listed
+              ? ` · ${model.hosting_policy === 'creator_only' ? '卖家自托管' : '公开分发'}`
+              : ''}
           </Text>
         </View>
         <View style={styles.pickerItemRight}>

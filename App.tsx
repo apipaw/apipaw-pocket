@@ -30,6 +30,7 @@ import {
 import PlaygroundCard from './src/components/PlaygroundCard';
 import AnalyticsCard from './src/components/AnalyticsCard';
 import ModelStudioCard from './src/components/ModelStudioCard';
+import CreatorListingEntryCard from './src/components/CreatorListingEntryCard';
 import GoldenDatasetCard from './src/components/GoldenDatasetCard';
 import PipelineMeshCard from './src/components/PipelineMeshCard';
 import RoyaltyCard from './src/components/RoyaltyCard';
@@ -727,6 +728,8 @@ export default function App() {
 
             {hostTab === 'STUDIO' && (
               <View style={styles.column}>
+                {/* 阶段二十七 P1：卖家自带模型上架入口（一键打开实战手册）*/}
+                <CreatorListingEntryCard />
                 {/* 阶段二十四 P1：切到本页时**懒挂载**这几张重卡片
                     （切一次 tab 不再同时打 4 条重请求；兜底 800ms 内必挂）。*/}
                 <LazyMount fallbackMs={800}>

@@ -11,6 +11,7 @@ import {
 import Svg, { Line, Path, Text as SvgText } from 'react-native-svg';
 import { usePawStore } from '../store/usePawStore';
 import {
+  RoyaltyModelStat,
   RoyaltyResponse,
   RoyaltyRateRequest,
   describeCloudError,
@@ -127,6 +128,22 @@ const RoyaltyTrendChart: React.FC<{ data: RoyaltyResponse | null; width: number 
     </Svg>
   );
 };
+
+/**
+ * 阶段二十七 P1：把「托管方式 + 上架状态」翻译成一枚极简徽标。
+ *
+ * 只做**只读展示**，不改动任何既有 data-testid，也不影响业主全局视角。
+ * 老版本后端缺字段时回落为空串 ⇒ 徽标不渲染（零视觉回归）。
+ */
+function describeListingBadge(model: RoyaltyModelStat): string {
+  const policy = String(model.hosting_policy || '').toLowerCase();
+  const status = String(model.listing_status || 'active').toLowerCase();
+  if (status === 'delisted') return '已下架';
+  if (status === 'pending') return '待审核';
+  if (policy === 'creator_only') return '自托管';
+  if (policy === 'public_pull') return '公开分发';
+  return '';
+}
 
 /**
  * 创作者版税大盘 (CreatorEx)
@@ -351,7 +368,14 @@ const RoyaltyCard: React.FC = () => {
               data.models.map((model) => (
                 <View key={model.model_id} style={styles.modelRow}>
                   <View style={styles.modelRowHeader}>
-                    <Text style={styles.modelName}>{model.display_name}</Text>
+                    <View style={styles.modelNameWrap}>
+                      <Text style={styles.modelName}>{model.display_name}</Text>
+                      {describeListingBadge(model) ? (
+                        <Text style={styles.modelBadge}>
+                          {describeListingBadge(model)}
+                        </Text>
+                      ) : null}
+                    </View>
                     <Text style={styles.modelRoyalty}>${model.royalty_usd.toFixed(4)}</Text>
                   </View>
                   <View style={styles.modelBarTrack}>
@@ -692,7 +716,26 @@ const styles = StyleSheet.create({
 
   modelRow: { marginBottom: spacing.md, gap: 5 },
   modelRowHeader: { flexDirection: 'row', justifyContent: 'space-between' },
+  modelNameWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexWrap: 'wrap',
+    paddingRight: spacing.sm,
+  },
   modelName: { color: colors.textBody, fontSize: fontSize.xs, fontWeight: '700' },
+  modelBadge: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    borderWidth: 1,
+    borderColor: colors.divider,
+    borderRadius: radius.pill,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    overflow: 'hidden',
+  },
   modelRoyalty: { color: colors.chartCreator, fontSize: fontSize.xs, fontWeight: '700' },
   modelBarTrack: {
     height: 7,
