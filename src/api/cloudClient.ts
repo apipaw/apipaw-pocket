@@ -132,8 +132,14 @@ const maybeFailbackToPrimary = () => {
  * 其余端点继续走 API Key —— 这是阶段四「双通道鉴权：同一个 Authorization 头，
  * 两种凭证」的设计：钱包会话只服务于**钱包身份**那条链路，
  * 不去冒充买家的 API Key 去做推理计费。
+ *
+ * ⚠️ 阶段二十七 P27.1 追加 ``/api/v1/auth/apikey``：
+ *   签发台要支持「已连钱包 ⇒ 为当前钱包账户补发专属 Key」，所以这一跳必须
+ *   带**钱包会话**而不是买家 API Key。
+ *   没有会话时 ``credential`` 为空串 ⇒ **完全不发 Authorization 头** ⇒
+ *   后端走匿名访客分支（$0 新账号），访客体验 100% 不变。
  */
-const JWT_ONLY_PATHS = ['/api/v1/owner/nodes/revenue'];
+const JWT_ONLY_PATHS = ['/api/v1/owner/nodes/revenue', '/api/v1/auth/apikey'];
 
 /**
  * 阶段四 P5 · 行动 b：**业主端点双通道**（钱包会话 JWT 或 API Key 都收）。
@@ -739,6 +745,14 @@ export interface IssuedApiKey {
   key_last4: string;
   role: string;
   daily_limit_usd: number;
+  /**
+   * 阶段二十七 P27.1 —— 签发归属模式：
+   * - ``wallet``    ：请求带了钱包会话 ⇒ Key 归属**当前钱包账户**（不新建账号）；
+   * - ``anonymous`` ：访客自签 ⇒ 新建了一个 $0 匿名买家账号。
+   *
+   * 老后端不返回该字段 ⇒ 一律按 ``anonymous`` 处理（向后兼容，零视觉回归）。
+   */
+  binding_mode?: 'wallet' | 'anonymous';
 }
 
 /** 买家自助签发新 Key —— 明文仅此一次返回 */

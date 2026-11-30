@@ -14,6 +14,7 @@ import {
   issueApiKey,
   IssuedApiKey,
 } from '../api/cloudClient';
+import { usePawStore } from '../store/usePawStore';
 import { colors, fontSize, monoFont, radius, spacing } from '../theme';
 
 /**
@@ -28,6 +29,14 @@ import { colors, fontSize, monoFont, radius, spacing } from '../theme';
  *   3. 限流 5 把/小时 —— 超限返回 429，要给出明确的下一步动作。
  *
  * 因此结果区必须**先勾选「我已保存」才能保存并使用** —— 避免用户误关弹窗丢密钥。
+ *
+ * 阶段二十七 P27.1 · **钱包会话绑 Key**：
+ *   已连钱包时，签发请求自动带上钱包会话（由 ``cloudClient`` 的
+ *   ``JWT_ONLY_PATHS`` 注入）⇒ 后端为**当前钱包账户**补发一把专属 Key
+ *   （不新建账号、不改余额），并回吐 ``binding_mode='wallet'``。
+ *   钱包账户已经「有身份」，明文丢了随时能再签 ⇒ 这一路**自动落盘**，
+ *   用户签完立刻就能兑换充值码 / 发起推理。
+ *   未连钱包时**完全保持原样**（匿名访客 + 显式「我已保存」确认）。
  */
 
 type Props = {
@@ -35,14 +44,35 @@ type Props = {
   onAdopt: (apiKey: string) => void;
   /** 体验金到账后回调（父组件刷新余额显示） */
   onFaucet?: (balanceUsd: number) => void;
+  /**
+   * 钱包绑 Key 场景的**自动落盘**回调（阶段二十七 P27.1）。
+   *
+   * 与 ``onAdopt`` 的区别：**不关弹窗**（明文还要让人看到 / 复制），
+   * 只负责写入 localStorage、更新输入框与余额卡片。
+   */
+  onAutoSave?: (apiKey: string) => void;
 };
 
-export default function KeyIssuePanel({ onAdopt, onFaucet }: Props) {
+/** 从错误响应里取后端的中文 detail（后端已经把「待审核 / 已过期」说清楚了） */
+const readBackendDetail = (e: unknown): string => {
+  const err = e as { response?: { data?: { detail?: unknown } } };
+  const detail = err?.response?.data?.detail;
+  return typeof detail === 'string' ? detail : '';
+};
+
+export default function KeyIssuePanel({ onAdopt, onFaucet, onAutoSave }: Props) {
+  // 阶段二十七 P27.1：钱包会话存在与否决定这一跳是「钱包绑 Key」还是「匿名访客」
+  const sessionToken = usePawStore((s) => s.sessionToken);
+  const sessionHandle = usePawStore((s) => s.sessionHandle);
+  const walletBound = !!sessionToken;
+
   const [issuing, setIssuing] = useState(false);
   const [result, setResult] = useState<IssuedApiKey | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  // 阶段二十七 P27.1：钱包绑 Key 成功后已自动落盘
+  const [autoSaved, setAutoSaved] = useState(false);
   // 阶段八 P1：新手体验金（终身一次）
   const [faucetBusy, setFaucetBusy] = useState(false);
   const [faucetMsg, setFaucetMsg] = useState<string | null>(null);
@@ -54,16 +84,35 @@ export default function KeyIssuePanel({ onAdopt, onFaucet }: Props) {
     setResult(null);
     setCopied(false);
     setConfirmed(false);
+    setAutoSaved(false);
     try {
       const rec = await issueApiKey();
       setResult(rec);
+      // 阶段二十七 P27.1：归属钱包账户的 Key **自动落盘**（明文丢了能重签，
+      // 而匿名访客号丢了就只能重签一个新号 —— 两者风险不同，所以口径不同）。
+      if (rec.binding_mode === 'wallet' && rec.api_key) {
+        onAutoSave?.(rec.api_key);
+        setAutoSaved(true);
+      }
     } catch (e) {
       const status = (e as { response?: { status?: number } })?.response?.status;
-      setError(
-        status === 429
-          ? '签发过于频繁（每个 IP 每小时最多 5 次），请稍后再试。'
-          : describeCloudError(e),
-      );
+      const detail = readBackendDetail(e);
+      if (status === 429) {
+        // 「单账户活跃 Key 上限」也走 429 —— 那条提示必须原样透出（含上限说明）
+        setError(
+          detail.includes('上限')
+            ? detail
+            : '签发过于频繁（每个 IP 每小时最多 5 次），请稍后再试。',
+        );
+      } else if (status === 401) {
+        // 会话过期 / 已登出 —— 展示后端原话，**不动**本地已有的有效密钥配置
+        setError(detail || '钱包会话已失效，请重新连接钱包并签名后再试');
+      } else if (status === 403) {
+        // 账户待审核 / 被停用
+        setError(detail || '当前账户暂不可签发 API Key');
+      } else {
+        setError(describeCloudError(e));
+      }
     } finally {
       setIssuing(false);
     }
@@ -108,13 +157,34 @@ export default function KeyIssuePanel({ onAdopt, onFaucet }: Props) {
     <View style={styles.wrap} testID="key-issue-panel">
       <View style={styles.headRow}>
         <Text style={styles.headTitle}>自助签发</Text>
-        <Text style={styles.headTag}>30 秒 · 无需邮箱</Text>
+        {walletBound ? (
+          <Text style={styles.headTag} testID="issue-key-head-wallet">
+            已连钱包 · 绑定当前账户
+          </Text>
+        ) : (
+          <Text style={styles.headTag}>30 秒 · 无需邮箱</Text>
+        )}
       </View>
+
+      {/* 阶段二十七 P27.1：绑定状态必须说清楚 —— 钱包已连 ⇒ 签的是「当前账户的专属
+          Key」（不新建匿名号、不动余额）；未连 ⇒ 沿用匿名访客体验。 */}
+      {walletBound && (
+        <View style={styles.bindBox} testID="issue-key-wallet-binding">
+          <Text style={styles.bindDot}>●</Text>
+          <Text style={styles.bindText}>
+            已连钱包，将为当前账户{' '}
+            <Text style={styles.bindHandle}>{sessionHandle || '未知账户'}</Text>{' '}
+            签发专属 API Key（不新建账号、不改余额）
+          </Text>
+        </View>
+      )}
 
       {!result && (
         <>
           <Text style={styles.desc}>
-            没有现成密钥？点一下即刻签发一把专属 API Key。
+            {walletBound
+              ? '点一下即刻为当前钱包账户签发一把专属 API Key。'
+              : '没有现成密钥？点一下即刻签发一把专属 API Key。'}
           </Text>
           <TouchableOpacity
             style={[styles.btn, styles.btnPrimary]}
@@ -126,7 +196,9 @@ export default function KeyIssuePanel({ onAdopt, onFaucet }: Props) {
             {issuing ? (
               <ActivityIndicator size="small" color="#052E21" />
             ) : (
-              <Text style={styles.btnPrimaryText}>签发新 Key</Text>
+              <Text style={styles.btnPrimaryText}>
+                {walletBound ? '为当前账户签发专属 Key' : '签发新 Key'}
+              </Text>
             )}
           </TouchableOpacity>
         </>
@@ -153,13 +225,24 @@ export default function KeyIssuePanel({ onAdopt, onFaucet }: Props) {
             </Text>
           </View>
 
+          {/* 阶段二十七 P27.1：钱包绑 Key 这一路**自动落盘**（钱包账户有身份，
+              明文丢了随时能再签）⇒ 明确告诉用户「已经替你存好了」，
+              免得他又以为必须手动保存。 */}
+          {autoSaved && (
+            <View style={styles.autoSaveBox} testID="issue-key-autosaved">
+              <Text style={styles.autoSaveText}>
+                ✓ 已自动写入本地并设为当前密钥，余额与账户状态已刷新
+              </Text>
+            </View>
+          )}
+
           <View style={styles.metaRow}>
             <Text style={styles.metaText} testID="issue-key-meta">
               账户 {result.account_handle} · 前缀 {result.key_prefix} · 后四位 {result.key_last4}
             </Text>
           </View>
           <Text style={styles.balanceNote} testID="issue-key-balance-note">
-            初始余额 ${result.balance_usd.toFixed(2)} —— 领完新手体验金即可发起真实推理
+            初始余额 ${result.balance_usd.toFixed(2)} —— 领完新手体验金或充值后即可发起真实推理
           </Text>
 
           {/* 阶段八 P1 · 新手体验金水龙头 —— 签发成功弹窗内的领取入口 */}
@@ -221,9 +304,9 @@ export default function KeyIssuePanel({ onAdopt, onFaucet }: Props) {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.btn, styles.btnPrimary, !confirmed && styles.btnDisabled]}
+            style={[styles.btn, styles.btnPrimary, !confirmed && !autoSaved && styles.btnDisabled]}
             onPress={() => onAdopt(result.api_key)}
-            disabled={!confirmed}
+            disabled={!confirmed && !autoSaved}
             activeOpacity={0.8}
             testID="issue-key-save"
           >
@@ -257,6 +340,29 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   desc: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 20 },
+
+  bindBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    padding: spacing.sm,
+  },
+  bindDot: { color: colors.accent, fontSize: fontSize.xs, lineHeight: 18 },
+  bindText: { color: colors.textPrimary, fontSize: fontSize.xs, lineHeight: 18, flex: 1 },
+  bindHandle: { color: colors.accent, fontFamily: monoFont, fontWeight: '800' },
+
+  autoSaveBox: {
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    padding: spacing.sm,
+  },
+  autoSaveText: { color: colors.accent, fontSize: fontSize.xs, fontWeight: '700', lineHeight: 18 },
 
   btn: {
     flexDirection: 'row',

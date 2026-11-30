@@ -269,6 +269,20 @@ export default function App() {
     loadUsage();
   };
 
+  /**
+   * 钱包绑 Key 的自动落盘回调（阶段二十七 P27.1）。
+   *
+   * 与 `handleAdoptIssuedKey` 的区别：**不关弹窗** —— 明文还要让人看到 / 复制，
+   * 这一步只负责写入 localStorage、更新输入框与「当前密钥」，并立刻刷新余额与
+   * 账户状态（用户马上就能兑换充值码 / 发起推理）。
+   */
+  const handleAutoSaveIssuedKey = (issued: string) => {
+    setApiKey(issued);
+    setKeyInput(issued);
+    loadData();
+    loadUsage();
+  };
+
   const openKeyModal = () => {
     setKeyInput(apiKey);
     setKeyModalVisible(true);
@@ -891,7 +905,11 @@ export default function App() {
             <Text style={styles.modalHint}>
               密钥将保存在本机浏览器 (localStorage)，仅用于向云端网关 https://cloud.apipaw.com 发起请求
             </Text>
-            <KeyIssuePanel onAdopt={handleAdoptIssuedKey} onFaucet={handleFaucetGranted} />
+            <KeyIssuePanel
+              onAdopt={handleAdoptIssuedKey}
+              onFaucet={handleFaucetGranted}
+              onAutoSave={handleAutoSaveIssuedKey}
+            />
             <TextInput
               style={styles.modalInput}
               value={keyInput}
