@@ -310,6 +310,20 @@ async function main() {
   await page.waitForSelector('[data-testid="wallet-connect"]', { timeout: TIMEOUT });
   check(true, '钱包面板可打开');
 
+  // 阶段二十七 P27.1：面板正文原来直接写 `**不会**` —— 渲染出来是**裸星号**，
+  // 改成真正的加粗（嵌套 Text + fontWeight），这里守住「不再出现裸 Markdown」。
+  const walletDesc = await page.locator('[data-testid="wallet-panel"]').innerText();
+  check(
+    !walletDesc.includes('**'),
+    '钱包面板正文不出现裸 Markdown 星号',
+    walletDesc.replace(/\n/g, ' ').slice(0, 120),
+  );
+  check(
+    walletDesc.includes('不会') && walletDesc.includes('私钥'),
+    '钱包面板仍完整说明「不会接触你的私钥」',
+    walletDesc.replace(/\n/g, ' ').slice(0, 120),
+  );
+
   console.log('\n[2] 点击「连接钱包」→ 走完 挑战/签名/验签 全链路');
   await page.locator('[data-testid="wallet-connect"]').click();
   // 等会话真正建好（顶栏 chip 出现钱包地址）——不使用固定 sleep

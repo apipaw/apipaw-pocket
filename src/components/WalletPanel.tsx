@@ -112,7 +112,9 @@ const WalletPanel: React.FC<WalletPanelProps> = ({ onConnected }) => {
       </View>
       <Text style={styles.desc}>
         用你的钱包私钥对一次性挑战消息签名，换取 2 小时有效的会话令牌。
-        服务端只恢复公钥比对地址，**不会**代你签名，也**不会**接触你的私钥。
+        服务端只恢复公钥比对地址，
+        <Text style={styles.strong}>不会</Text>代你签名，也
+        <Text style={styles.strong}>不会</Text>接触你的私钥。
       </Text>
 
       {progress ? <Text style={styles.progress}>{progress}</Text> : null}
@@ -155,6 +157,7 @@ const styles = StyleSheet.create({
     fontFamily: monoFont,
   },
   desc: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 20 },
+  strong: { color: colors.textPrimary, fontWeight: '800' },
   progress: { color: colors.cyan, fontSize: fontSize.sm, fontWeight: '700' },
   error: { color: colors.danger, fontSize: fontSize.sm, lineHeight: 19 },
   btn: {
