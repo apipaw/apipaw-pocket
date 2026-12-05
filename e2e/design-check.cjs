@@ -10,6 +10,12 @@
  *   3. 计算样式确实生效（backdrop-filter / 渐变背景 / 渐变文字）
  *   4. 旧的通栏警告条与整行红色大按钮已消失，改为 Toast + Toggle
  * 产物：e2e/shots/design-*.png + 终端 JSON 报告
+ *
+ * ⚠️ 阶段二十八说明：本脚本是阶段八的**旧设计**闸门。
+ *    P28（Gemini 工作台）之后，余额卡渐变 / StatTile / apx-grid / apx-header /
+ *    「终端」内阴影等元素已被有意下线 ⇒ 对应断言会判红，属**预期内**。
+ *    P28.2/P28.3 的几何与视觉契约由 `e2e/phase28-ui-polish.cjs` 与
+ *    `e2e/phase28-gemini-workspace.cjs` 接管；本脚本保留用于回归仍存在的旧钩子。
  */
 const http = require('http');
 const fs = require('fs');
@@ -91,7 +97,8 @@ async function main() {
   console.log(`\n[1] 打开 ${base}`);
   await page.goto(base, { waitUntil: 'commit', timeout: 90000 });
   // 走 CF 边缘时 800KB 的 bundle 可能要几十秒才跑起来 —— 给足超时
-  await page.waitForSelector('text=APIPaw Pocket', { timeout: 90000 });
+  // P28.2：品牌标题由「APIPaw Pocket」精简为「APIPaw」⇒ 就绪信号改用稳定的 testid
+  await page.waitForSelector('[data-testid="playground-card"]', { timeout: 90000 });
   await page.waitForTimeout(2500);
 
   // ---- 1. Web 主题层注入 ----
@@ -230,7 +237,10 @@ async function main() {
   await page.screenshot({ path: path.join(SHOT_DIR, 'design-01-buyer.png') });
 
   // 业主视角 → 算力节点，检查 Toggle 取代了大红按钮
-  await page.locator('text=切换至业主视角').first().click({ timeout: 20000 });
+  // P28.3：顶栏右侧只留「钱包 + ⋮」两个元素 ⇒「切换至业主·创作者后台」收进了「⋯」菜单
+  await page.locator('[data-testid="ws-topbar-more"]').first().click({ timeout: 20000 });
+  await page.waitForSelector('[data-testid="ws-topbar-more-panel"]', { timeout: 20000 });
+  await page.locator('[data-testid="switch-role"]').first().click({ timeout: 20000 });
   // 网关冷路径可达 100s+，必须等 owner/dashboard 真正回填
   const dashDeadline = Date.now() + 120000;
   while (Date.now() < dashDeadline) {
@@ -305,12 +315,20 @@ async function main() {
   // 功能验证：Toast 存在时，顶栏按钮依然可点（未被遮挡/未被吞掉事件）
   // 首次访问无密钥会自动弹出密钥设置框（这是有意的模态层），先关掉它，
   // 剩下的唯一浮层就是 Toast —— 这才是本次要验证的遮挡源。
-  await p2.locator('text=取消').first().click({ timeout: 15000 });
+  // P28 起密钥弹窗不一定自动弹出 ⇒ 找不到「取消」时跳过，不当作失败。
+  await p2
+    .locator('text=取消')
+    .first()
+    .click({ timeout: 8000 })
+    .catch(() => console.log('  [info] 未出现密钥弹窗「取消」按钮 —— 跳过关闭步骤'));
   await p2.waitForTimeout(800);
   const toastStill = await p2.locator('#apx-toast').count();
   check(toastStill === 1, '关闭密钥弹窗后 Toast 仍然提示未配置凭证', `count=${toastStill}`);
 
-  await p2.locator('#apx-glow-role').click({ timeout: 15000 });
+  // P28.3：同一入口搬到了顶栏「⋯」菜单里（旧的 `#apx-glow-role` 按钮已下线）
+  await p2.locator('[data-testid="ws-topbar-more"]').first().click({ timeout: 15000 });
+  await p2.waitForSelector('[data-testid="ws-topbar-more-panel"]', { timeout: 15000 });
+  await p2.locator('[data-testid="switch-role"]').first().click({ timeout: 15000 });
   await p2.waitForTimeout(1200);
   const switched = await p2.locator('[data-testid="host-tabs"]').count();
   check(switched === 1, 'Toast 存在时仍可点击「切换视角」按钮', `host-tabs=${switched}`);

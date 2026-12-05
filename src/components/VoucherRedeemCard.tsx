@@ -10,6 +10,7 @@ import {
 import { describeRedeemError, redeemVoucher } from '../api/cloudClient';
 import { usePawStore } from '../store/usePawStore';
 import { colors, fontSize, radius, spacing } from '../theme';
+import { IconCheck } from './Icons';
 
 /**
  * 买家自助「兑换充值码」（阶段九 P2）。
@@ -80,9 +81,12 @@ const VoucherRedeemCard: React.FC = () => {
         </TouchableOpacity>
       </View>
       {okMsg ? (
-        <Text style={styles.okText} testID="voucher-redeem-ok">
-          ✓ {okMsg}
-        </Text>
+        <View style={styles.okRow}>
+          <IconCheck size={13} color={colors.accentInk} />
+          <Text style={styles.okText} testID="voucher-redeem-ok">
+            {okMsg}
+          </Text>
+        </View>
       ) : null}
       {errMsg ? (
         <Text style={styles.errText} testID="voucher-redeem-error">
@@ -127,7 +131,8 @@ const styles = StyleSheet.create({
   },
   btnText: { color: colors.accent, fontSize: fontSize.xs, fontWeight: '800' },
   btnDisabled: { opacity: 0.5 },
-  okText: { color: colors.accent, fontSize: fontSize.xs, fontWeight: '700' },
+  okText: { color: colors.accent, fontSize: fontSize.xs, fontWeight: '700', flexShrink: 1 },
+  okRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   errText: { color: colors.danger, fontSize: fontSize.xs },
   hint: { color: colors.textMuted, fontSize: fontSize.xs },
 });

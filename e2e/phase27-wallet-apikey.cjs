@@ -321,8 +321,8 @@ async function main() {
   }, EXISTING_KEY);
   await mockCloud(page2, '403-pending');
   await page2.goto(baseUrl, { waitUntil: 'commit', timeout: 60000 });
-  await page2.waitForSelector('[data-testid="open-key-modal"]', { timeout: 60000 });
-  await page2.locator('[data-testid="open-key-modal"]').click({ timeout: 20000 });
+  // P28.3：密钥入口收进顶栏「⋯」菜单 ⇒ 复用 openKeyModal（内部先展开「⋯」再点开签发台）
+  await openKeyModal(page2);
   await page2.waitForSelector('[data-testid="issue-key-btn"]', { timeout: 20000 });
   await page2.locator('[data-testid="issue-key-btn"]').click({ timeout: 20000 });
   await page2.waitForSelector('[data-testid="issue-key-error"]', { timeout: 20000 });
@@ -350,8 +350,7 @@ async function main() {
   }, EXISTING_KEY);
   await mockCloud(page3, '401-expired');
   await page3.goto(baseUrl, { waitUntil: 'commit', timeout: 60000 });
-  await page3.waitForSelector('[data-testid="open-key-modal"]', { timeout: 60000 });
-  await page3.locator('[data-testid="open-key-modal"]').click({ timeout: 20000 });
+  await openKeyModal(page3);
   await page3.waitForSelector('[data-testid="issue-key-btn"]', { timeout: 20000 });
   await page3.locator('[data-testid="issue-key-btn"]').click({ timeout: 20000 });
   await page3.waitForSelector('[data-testid="issue-key-error"]', { timeout: 20000 });

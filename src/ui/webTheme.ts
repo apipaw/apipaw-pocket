@@ -125,6 +125,32 @@ export const WEB_THEME_CSS = `
   --apx-sidebar-bg: #F0F4F9;
   --apx-pill: #D3E3FD;
   --apx-pill-ink: #174EA6;
+
+  /* ---- 阶段二十八补丁 P28.2 · Gemini 式输入舱 / 浮层 ---- */
+  /* 会话激活胶囊（浅色下比 --apx-pill 更亮，文字用深靛蓝保证 AA） */
+  --apx-session-active: #D3E3FD;
+  --apx-session-active-ink: #041E49;
+  /* 悬浮输入舱：白底 + 极浅描边 + 一层薄投影 */
+  --apx-capsule-border: #DDE3EA;
+  --apx-capsule-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  /* 工具条上的小胶囊（模型选择器 / 功能芯片） */
+  --apx-chip-bg: #F0F4F9;
+  --apx-chip-hover: #E3E9F2;
+  /* 图标按钮 / 导航行的悬停底色 */
+  --apx-icon-hover: #E7ECF4;
+  --apx-nav-hover: #E1E7F0;
+  /* 向上弹出的浮层底色 */
+  --apx-menu-bg: #FFFFFF;
+  /* 占位符 / 免责声明这类"最轻"的文字 */
+  --apx-placeholder: #6B7280;
+  --apx-text-faint: #80868B;
+  /* 发送按钮：空输入 = 柔灰，有输入 = 实心 */
+  --apx-send-idle: #E5E7EB;
+  --apx-send-idle-ink: #9CA3AF;
+  --apx-send-active: #1F1F1F;
+  --apx-send-active-ink: #FFFFFF;
+  /* 侧栏底部"无框"融合条的顶部分隔线 */
+  --apx-side-divider: rgba(0, 0, 0, 0.06);
   --apx-shadow-sm: 0 1px 2px rgba(60, 64, 67, 0.10);
   --apx-shadow-md: 0 2px 8px rgba(60, 64, 67, 0.10), 0 1px 2px rgba(60, 64, 67, 0.06);
   --apx-shadow-lg: 0 12px 40px rgba(60, 64, 67, 0.16), 0 2px 8px rgba(60, 64, 67, 0.08);
@@ -188,6 +214,24 @@ export const WEB_THEME_CSS = `
   --apx-sidebar-bg: #1E1F20;
   --apx-pill: #26364F;
   --apx-pill-ink: #8AB4F8;
+
+  /* ---- 阶段二十八补丁 P28.2 · Gemini 式输入舱 / 浮层（深色）---- */
+  --apx-session-active: #004A77;
+  --apx-session-active-ink: #D3E3FD;
+  --apx-capsule-border: #333537;
+  --apx-capsule-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  --apx-chip-bg: #2A2B2D;
+  --apx-chip-hover: #34363A;
+  --apx-icon-hover: #2D2F31;
+  --apx-nav-hover: #2D2F31;
+  --apx-menu-bg: #28292A;
+  --apx-placeholder: #9AA0A6;
+  --apx-text-faint: #8E9499;
+  --apx-send-idle: #3A3B3D;
+  --apx-send-idle-ink: #7C8287;
+  --apx-send-active: #0D9488;
+  --apx-send-active-ink: #FFFFFF;
+  --apx-side-divider: rgba(255, 255, 255, 0.08);
   --apx-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
   --apx-shadow-md: 0 2px 8px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
   --apx-shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.45);
@@ -437,22 +481,22 @@ body {
   border-radius: 999px !important;
 }
 [id^="apx-ws-session-active"] {
-  background-color: var(--apx-pill) !important;
+  background-color: var(--apx-session-active) !important;
 }
 [id^="apx-ws-composer"] {
   background-color: var(--apx-card-solid) !important;
-  border: 1px solid var(--apx-border) !important;
+  border: 1px solid var(--apx-capsule-border) !important;
   border-radius: 24px !important;
-  box-shadow: var(--apx-shadow-lg) !important;
+  box-shadow: var(--apx-capsule-shadow) !important;
 }
 [id^="apx-ws-bubble-user"] {
   background-color: var(--apx-pill) !important;
   color: var(--apx-pill-ink) !important;
 }
-/* 悬浮输入舱上方的参数浮层 */
-[id^="apx-ws-popover"] {
-  background-color: var(--apx-card-solid) !important;
-  border: 1px solid var(--apx-border) !important;
+/* 悬浮输入舱上方的浮层（P28.2：统一走 apx-popover-* 前缀）*/
+[id^="apx-popover"] {
+  background-color: var(--apx-menu-bg) !important;
+  border: 1px solid var(--apx-capsule-border) !important;
   border-radius: 16px !important;
   box-shadow: var(--apx-shadow-lg) !important;
 }
@@ -462,22 +506,77 @@ body {
   border: 1px solid var(--apx-border) !important;
   border-radius: 12px !important;
 }
+
+/* ============ 阶段二十八补丁 P28.2 · 侧边栏 / 输入舱 ============ */
+
+/* 新对话行（去噪：从实心绿胶囊改成透明轻量行）*/
 [id^="apx-ws-newchat"] {
-  background-color: var(--apx-accent) !important;
-  color: var(--apx-on-accent) !important;
+  background-color: transparent !important;
+  color: var(--apx-text-body) !important;
   border-radius: 999px !important;
 }
+[id^="apx-ws-newchat"]:hover { background-color: var(--apx-nav-hover) !important; }
+
+/* 功能导航行 */
 [id^="apx-ws-navitem"] {
   background-color: transparent !important;
-  border-radius: 10px !important;
+  border-radius: 999px !important;
 }
-[id^="apx-ws-navitem"]:hover {
-  background-color: var(--apx-card-hover) !important;
-}
+[id^="apx-ws-navitem"]:hover { background-color: var(--apx-nav-hover) !important; }
+
+/* 侧边栏底部"无框融合条" —— 只有一条极淡顶线，底色与侧栏同色 */
 [id^="apx-ws-account"] {
-  background-color: var(--apx-card-solid) !important;
-  border-top-color: var(--apx-border) !important;
+  background-color: transparent !important;
+  border-top: 1px solid var(--apx-side-divider) !important;
 }
+
+/* 图标按钮（36×36 圆形命中区，透明底 + 柔和悬停）*/
+[id^="apx-iconbtn"] {
+  background-color: transparent !important;
+  border-radius: 999px !important;
+  transition: background-color 0.14s ease;
+}
+[id^="apx-iconbtn"]:hover { background-color: var(--apx-icon-hover) !important; }
+[id^="apx-iconbtn"][disabled] { opacity: 0.45 !important; cursor: not-allowed; }
+
+/* 工具条上的模型胶囊 */
+[id^="apx-ws-modelchip"] {
+  background-color: var(--apx-chip-bg) !important;
+  border-radius: 999px !important;
+  transition: background-color 0.14s ease;
+}
+[id^="apx-ws-modelchip"]:hover { background-color: var(--apx-chip-hover) !important; }
+
+/* 会话删除按钮：仅在悬停 / 聚焦时出现 */
+[id^="apx-ws-session-del"] {
+  opacity: 0 !important;
+  transition: opacity 0.12s ease;
+}
+[id^="apx-ws-session-row"]:hover [id^="apx-ws-session-del"],
+[id^="apx-ws-session-del"]:focus,
+[id^="apx-ws-session-del"]:focus-within {
+  opacity: 1 !important;
+}
+
+/* 发送按钮：空输入 = 柔灰；有输入 = 实心 */
+[id^="apx-ws-send"] {
+  background-color: var(--apx-send-idle) !important;
+  transition: background-color 0.14s ease;
+}
+[id^="apx-ws-send"][data-ready="1"] { background-color: var(--apx-send-active) !important; }
+
+/* 停止按钮（流式中）—— 单独 id，避免被上面的 send 规则覆盖 */
+[id^="apx-ws-stop"] {
+  background-color: var(--apx-danger) !important;
+}
+
+/* 模型菜单的滚动区：最多占 52vh，剩下的留给底部固定行 */
+[id^="apx-ws-modelscroll"] {
+  max-height: 52vh !important;
+}
+
+/* 「+」按钮展开态：轻微高亮（旋转由 RN transform 负责）*/
+[id^="apx-iconbtn"][data-open="1"] { background-color: var(--apx-icon-hover) !important; }
 
 /* 滚动进入时的轻微上浮 */
 @keyframes apx-rise {

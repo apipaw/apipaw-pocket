@@ -15,6 +15,7 @@ import BuyerLedgerCard from '../components/BuyerLedgerCard';
 import PoiConsensusCard from '../components/PoiConsensusCard';
 import DaoAndEnterpriseCard from '../components/DaoAndEnterpriseCard';
 import MeshAndFederationCard from '../components/MeshAndFederationCard';
+import { IconClose } from '../components/Icons';
 
 /**
  * 阶段二十八 P1 · 「开发者面板」抽屉
@@ -45,7 +46,7 @@ const DeveloperDrawer: React.FC<DeveloperDrawerProps> = ({ visible, onClose }) =
             activeOpacity={0.75}
             testID="ws-developer-close"
           >
-            <Text style={styles.closeText}>✕</Text>
+            <IconClose size={18} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
         <ScrollView

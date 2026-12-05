@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { colors, fontSize, radius, spacing } from '../theme';
+import { IconCheck, IconClose, IconCopy } from '../components/Icons';
 
 /**
  * 阶段二十八 P0 · 「导出 OpenAI API 代码」弹窗（**懒加载独立 chunk**）
@@ -76,7 +77,7 @@ const ExportCodeModal: React.FC<ExportCodeModalProps> = ({ visible, onClose, sni
           <View style={styles.header}>
             <Text style={styles.title}>一键代码导出器</Text>
             <TouchableOpacity onPress={onClose} testID="playground-export-close">
-              <Text style={styles.close}>✕</Text>
+              <IconClose size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
@@ -107,8 +108,13 @@ const ExportCodeModal: React.FC<ExportCodeModalProps> = ({ visible, onClose, sni
           </ScrollView>
 
           <TouchableOpacity style={styles.copyBtn} onPress={handleCopy} testID="playground-export-copy">
+            {copied ? (
+              <IconCheck size={16} color={colors.onAccent} />
+            ) : (
+              <IconCopy size={16} color={colors.onAccent} />
+            )}
             <Text style={styles.copyBtnText} testID="playground-export-copy-state">
-              {copied ? '✓ 已复制到剪贴板' : '📋 一键复制'}
+              {copied ? '已复制到剪贴板' : '一键复制'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -170,6 +176,9 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
   },
   copyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     alignSelf: 'flex-start',
     backgroundColor: colors.accent,
     borderRadius: radius.pill,

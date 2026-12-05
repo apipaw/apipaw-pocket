@@ -89,6 +89,24 @@ const WEB_COLORS = {
   pill: 'var(--apx-pill)',
   pillInk: 'var(--apx-pill-ink)',
 
+  // ---- 阶段二十八补丁 P28.2 · Gemini 式输入舱 / 浮层 ----
+  sessionActive: 'var(--apx-session-active)',
+  sessionActiveInk: 'var(--apx-session-active-ink)',
+  capsuleBorder: 'var(--apx-capsule-border)',
+  capsuleShadow: 'var(--apx-capsule-shadow)',
+  chipBg: 'var(--apx-chip-bg)',
+  chipHover: 'var(--apx-chip-hover)',
+  iconHover: 'var(--apx-icon-hover)',
+  navHover: 'var(--apx-nav-hover)',
+  menuBg: 'var(--apx-menu-bg)',
+  placeholder: 'var(--apx-placeholder)',
+  textFaint: 'var(--apx-text-faint)',
+  sendIdle: 'var(--apx-send-idle)',
+  sendIdleInk: 'var(--apx-send-idle-ink)',
+  sendActive: 'var(--apx-send-active)',
+  sendActiveInk: 'var(--apx-send-active-ink)',
+  sideDivider: 'var(--apx-side-divider)',
+
   // ---- 图表色板 ----
   chartPrompt: 'var(--apx-chart-prompt)',
   chartCompletion: 'var(--apx-chart-completion)',
@@ -146,6 +164,23 @@ const NATIVE_COLORS = {
 
   pill: '#26364F',
   pillInk: '#8AB4F8',
+
+  sessionActive: '#004A77',
+  sessionActiveInk: '#D3E3FD',
+  capsuleBorder: '#333537',
+  capsuleShadow: '0 2px 12px rgba(0, 0, 0, 0.45)',
+  chipBg: '#2A2B2D',
+  chipHover: '#34363A',
+  iconHover: '#2D2F31',
+  navHover: '#2D2F31',
+  menuBg: '#28292A',
+  placeholder: '#9AA0A6',
+  textFaint: '#8E9499',
+  sendIdle: '#3A3B3D',
+  sendIdleInk: '#7C8287',
+  sendActive: '#0D9488',
+  sendActiveInk: '#FFFFFF',
+  sideDivider: 'rgba(255, 255, 255, 0.08)',
 
   chartPrompt: '#22D3EE',
   chartCompletion: '#34D399',

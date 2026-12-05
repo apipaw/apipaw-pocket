@@ -16,6 +16,7 @@ import {
 } from '../api/cloudClient';
 import { usePawStore } from '../store/usePawStore';
 import { colors, fontSize, monoFont, radius, spacing } from '../theme';
+import { IconCheck } from './Icons';
 
 /**
  * 买家签发台（阶段四 P2）
@@ -170,7 +171,7 @@ export default function KeyIssuePanel({ onAdopt, onFaucet, onAutoSave }: Props) 
           Key」（不新建匿名号、不动余额）；未连 ⇒ 沿用匿名访客体验。 */}
       {walletBound && (
         <View style={styles.bindBox} testID="issue-key-wallet-binding">
-          <Text style={styles.bindDot}>●</Text>
+          <View style={styles.bindDot} />
           <Text style={styles.bindText}>
             已连钱包，将为当前账户{' '}
             <Text style={styles.bindHandle}>{sessionHandle || '未知账户'}</Text>{' '}
@@ -230,8 +231,9 @@ export default function KeyIssuePanel({ onAdopt, onFaucet, onAutoSave }: Props) 
               免得他又以为必须手动保存。 */}
           {autoSaved && (
             <View style={styles.autoSaveBox} testID="issue-key-autosaved">
+              <IconCheck size={14} color={colors.accentInk} />
               <Text style={styles.autoSaveText}>
-                ✓ 已自动写入本地并设为当前密钥，余额与账户状态已刷新
+                已自动写入本地并设为当前密钥，余额与账户状态已刷新
               </Text>
             </View>
           )}
@@ -247,9 +249,12 @@ export default function KeyIssuePanel({ onAdopt, onFaucet, onAutoSave }: Props) 
 
           {/* 阶段八 P1 · 新手体验金水龙头 —— 签发成功弹窗内的领取入口 */}
           {faucetOk ? (
-            <Text style={styles.faucetOk} testID="issue-key-faucet-ok">
-              ✓ {faucetMsg}
-            </Text>
+            <View style={styles.faucetOkRow}>
+              <IconCheck size={14} color={colors.accentInk} />
+              <Text style={styles.faucetOk} testID="issue-key-faucet-ok">
+                {faucetMsg}
+              </Text>
+            </View>
           ) : (
             <TouchableOpacity
               style={[styles.btn, styles.btnGhost, styles.faucetBtn]}
@@ -298,7 +303,7 @@ export default function KeyIssuePanel({ onAdopt, onFaucet, onAutoSave }: Props) 
             testID="issue-key-confirm"
           >
             <View style={[styles.checkbox, confirmed && styles.checkboxOn]}>
-              {confirmed && <Text style={styles.checkboxMark}>✓</Text>}
+              {confirmed ? <IconCheck size={14} color={colors.accentInk} /> : null}
             </View>
             <Text style={styles.confirmText}>我已保存以上密钥</Text>
           </TouchableOpacity>
@@ -351,11 +356,14 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
     padding: spacing.sm,
   },
-  bindDot: { color: colors.accent, fontSize: fontSize.xs, lineHeight: 18 },
+  bindDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
   bindText: { color: colors.textPrimary, fontSize: fontSize.xs, lineHeight: 18, flex: 1 },
   bindHandle: { color: colors.accent, fontFamily: monoFont, fontWeight: '800' },
 
   autoSaveBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     backgroundColor: colors.accentSoft,
     borderRadius: radius.sm,
     borderWidth: 1,
@@ -411,7 +419,8 @@ const styles = StyleSheet.create({
   balanceNote: { color: colors.warn, fontSize: fontSize.xs, fontWeight: '700' },
 
   faucetBtn: { width: '100%' },
-  faucetOk: { color: colors.accent, fontSize: fontSize.xs, fontWeight: '700' },
+  faucetOk: { color: colors.accentInk, fontSize: fontSize.xs, fontWeight: '700' },
+  faucetOkRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   faucetErr: { color: colors.danger, fontSize: fontSize.xs },
 
   actionRow: { flexDirection: 'row', gap: spacing.sm },

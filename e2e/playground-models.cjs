@@ -175,99 +175,146 @@ async function main() {
     });
   });
 
-  console.log('\n[1] 打开页面，检查场景徽标与模型下拉');
+  /**
+   * 模型目录加载完成前，模型胶囊是 disabled（显示「加载中」）。
+   * 旧脚本直接点胶囊会点不动 ⇒ 这里显式等它可用。
+   */
+  const waitModelReady = async () => {
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('[data-testid="playground-model-selector"]');
+        return !!el && !/加载中/.test(el.textContent || '');
+      },
+      { timeout: 30000 },
+    );
+    await sleep(400);
+  };
+
+  /** 打开「+」工具菜单（采样参数面板在它里面）*/
+  const openToolsMenu = async () => {
+    if (await page.locator('[data-testid="playground-tools-popover"]').count()) return;
+    await page.locator('[data-testid="playground-tools-toggle"]').first().click();
+    await page.waitForSelector('[data-testid="playground-tools-popover"]', { timeout: 20000 });
+    await sleep(400);
+  };
+
+  /** 打开模型菜单（向上弹出）*/
+  const openModelMenu = async () => {
+    if (await page.locator('[data-testid="playground-model-popover"]').count()) return;
+    await page.locator('[data-testid="playground-model-selector"]').first().click();
+    await page.waitForSelector('[data-testid="playground-model-popover"]', { timeout: 20000 });
+    await sleep(500);
+  };
+
+  /**
+   * 离线分组（节点数为 0 的模型）在窄屏默认折叠 ⇒ 找不到条目时先展开。
+   */
+  const ensureModelItems = async () => {
+    await openModelMenu();
+    const a = page.locator('[data-testid="playground-model-item-paw-e2e-base"]');
+    if ((await a.count()) === 0) {
+      const toggle = page.locator('[data-testid="playground-offline-models-toggle"]');
+      if (await toggle.count()) {
+        await toggle.first().click();
+        await sleep(600);
+      }
+    }
+  };
+
+  console.log('\n[1] 打开页面：默认胶囊零噪音（场景/版税/单价都不许出现）');
   await page.goto(baseUrl, { waitUntil: 'commit', timeout: 60000 });
   await page.waitForSelector('[data-testid="playground-card"]', { timeout: 60000 });
   await sleep(2500);
+  await waitModelReady();
 
-  const badge = page.locator('[data-testid="playground-scenario-badge"]');
-  check(await badge.count() > 0, '场景徽标存在');
-  const badgeText = await badge.innerText();
-  console.log(`  [debug] 徽标: ${badgeText.replace(/\n/g, ' ')}`);
-  check(/场景\s*A/.test(badgeText), '默认模型（场景 A）徽标正确', badgeText.replace(/\n/g, ' '));
+  /**
+   * P28.2 新契约：默认胶囊只留「短模型名 + 下拉箭头」，
+   * 旧版挂在胶囊旁的「场景徽标」与「模型元信息条」都已下线。
+   */
+  check(
+    (await page.locator('[data-testid="playground-scenario-badge"]').count()) === 0,
+    '场景徽标已下线（默认胶囊零噪音）',
+  );
+  check((await page.locator('#apx-model-meta').count()) === 0, '模型元信息条已下线（默认胶囊零噪音）');
+  const chipText = await page.locator('#apx-model-selector-value').innerText();
+  console.log(`  [debug] 胶囊: ${chipText.trim()}`);
+  check(
+    chipText.trim().length > 0 && !/场景|版税|每1K|上下文/.test(chipText),
+    '胶囊只显示模型短名',
+    chipText.trim(),
+  );
 
-  const meta = await page.locator('#apx-model-meta').innerText();
-  check(meta.includes('场景 A · 开源基础模型'), '模型元信息含场景标签', meta.replace(/\n/g, ' '));
-
-  console.log('\n[2] 打开模型下拉，检查每个模型的场景标签');
-  await page.locator('[data-testid="playground-card"]').locator('text=推理模型').first().click();
-  await sleep(800);
+  console.log('\n[2] 打开模型菜单：条目带来源标注与版税率');
+  await ensureModelItems();
   const itemA = page.locator('[data-testid="playground-model-item-paw-e2e-base"]');
   const itemB = page.locator('[data-testid="playground-model-item-paw-e2e-creator"]');
   check(await itemA.count() > 0 && await itemB.count() > 0, '两个模型条目都在下拉里');
   const descA = await itemA.innerText();
   const descB = await itemB.innerText();
   console.log(`  [debug] A: ${descA.replace(/\n/g, ' ')} | B: ${descB.replace(/\n/g, ' ')}`);
-  check(descA.includes('场景 A · 开源基础模型'), '场景 A 条目标签正确', descA.replace(/\n/g, ' '));
-  check(descB.includes('场景 B · 社区创作者模型'), '场景 B 条目标签正确', descB.replace(/\n/g, ' '));
-  check(/版税\s*15%/.test(descB), '场景 B 条目显示版税率 15%', descB.replace(/\n/g, ' '));
+  check(descA.includes('开源基础'), '场景 A 条目标注开源基础', descA.replace(/\n/g, ' '));
+  check(descB.includes('社区创作者'), '场景 B 条目标注社区创作者', descB.replace(/\n/g, ' '));
+  check(/15%\s*版税/.test(descB), '场景 B 条目显示版税率 15%', descB.replace(/\n/g, ' '));
+  check(!/版税/.test(descA), '场景 A 条目不带版税（网关下发的 0.15 不适用于场景 A）', descA.replace(/\n/g, ' '));
 
   console.log('\n[3] 切换到场景 B 模型');
   await itemB.click();
   await sleep(900);
-  const badgeTextB = await badge.innerText();
-  console.log(`  [debug] 徽标: ${badgeTextB.replace(/\n/g, ' ')}`);
-  check(/场景\s*B/.test(badgeTextB), '切换后徽标变成场景 B', badgeTextB.replace(/\n/g, ' '));
-  check(/版税\s*15%/.test(badgeTextB), '场景 B 徽标显示版税率', badgeTextB.replace(/\n/g, ' '));
+  const chipAfterB = await page.locator('#apx-model-selector-value').innerText();
+  console.log(`  [debug] 胶囊: ${chipAfterB.trim()}`);
+  check(
+    chipAfterB.includes('创作者') || chipAfterB !== chipText,
+    '切换后胶囊变成场景 B 模型短名',
+    chipAfterB.trim(),
+  );
 
-  console.log('\n[4] 预计花费随输入变化');
-  const preview = page.locator('[data-testid="playground-cost-preview-value"]');
-  const detail = page.locator('[data-testid="playground-cost-preview-detail"]');
-  check(await preview.count() > 0, '预计花费区已渲染');
-  const beforeValue = await preview.innerText();
-  const beforeDetail = await detail.innerText();
-  console.log(`  [debug] 预估: ${beforeValue.replace(/\n/g, ' ')} | ${beforeDetail.replace(/\n/g, ' ')}`);
-
+  console.log('\n[4] 费用拆解渲染后端下发的值');
   const input = page.locator('#apx-playground-input');
   await input.click();
   await input.fill('解释一下 DePIN 的结算规则');
-  await sleep(700);
-  const afterValue = await preview.innerText();
-  const afterDetail = await detail.innerText();
-  console.log(`  [debug] 预估: ${afterValue.replace(/\n/g, ' ')} | ${afterDetail.replace(/\n/g, ' ')}`);
-  check(beforeValue !== afterValue, '输入内容变化后预计花费随之变化', afterValue.replace(/\n/g, ' '));
+  await sleep(500);
+  await page.locator('[data-testid="playground-send"]').click();
+  await sleep(4000);
 
-  // 场景 B：总价必须等于算力费 × 1.15（决策 D1）
-  const computeMatch = afterDetail.match(/算力 \$([0-9.]+)/);
-  const royaltyMatch = afterDetail.match(/版税 15% \$([0-9.]+)/);
-  const totalMatch = afterValue.match(/≈ \$([0-9.]+)/);
-  const compute = computeMatch ? parseFloat(computeMatch[1]) : NaN;
-  const royalty = royaltyMatch ? parseFloat(royaltyMatch[1]) : NaN;
-  const total = totalMatch ? parseFloat(totalMatch[1]) : NaN;
-  check(
-    Number.isFinite(compute) && Number.isFinite(royalty) && Number.isFinite(total)
-      // 界面上的金额是 6 位小数显示，容差取 1e-6（半单位舍入）
-      && Math.abs(total - (compute + royalty)) < 1e-6
-      && Math.abs(royalty - compute * 0.15) < 1e-6
-      && Math.abs(total - compute * 1.15) < 1e-6,
-    '场景 B 预计花费 = 算力费 × 1.15（版税按 15% 计）',
-    JSON.stringify({ compute, royalty, total }),
-  );
+  const breakdown = page.locator('[data-testid="playground-cost-breakdown"]');
+  check(await breakdown.count() > 0, '费用拆解区已渲染');
+  if (await breakdown.count() > 0) {
+    const compute = await page.locator('[data-testid="playground-cost-compute"]').innerText();
+    const royalty = await page.locator('[data-testid="playground-cost-royalty"]').innerText();
+    const platform = await page.locator('[data-testid="playground-cost-platform"]').innerText();
+    console.log(`  [debug] ${compute} | ${royalty} | ${platform}`);
+    check(compute.includes('0.002000'), '算力费用后端下发的 base_compute_usd', compute.replace(/\n/g, ' '));
+    check(royalty.includes('0.000100'), '版税用后端下发的 creator_royalty_usd', royalty.replace(/\n/g, ' '));
+    check(platform.includes('0.000200'), '平台管理费用后端下发的 platform_fee_usd', platform.replace(/\n/g, ' '));
+  }
 
   console.log('\n[5] 切换模型保留会话与参数状态');
+  await openToolsMenu();
   await page.locator('[data-testid="playground-params-toggle"]').click();
-  await sleep(500);
+  await sleep(600);
   await page.locator('[data-testid="pg-system-input"]').fill('你是一个严谨的分布式系统导师');
   await sleep(400);
+  const paramsBefore = await page.locator('[data-testid="playground-params-summary"]').innerText();
   await page.locator('[data-testid="playground-send"]').click();
   await sleep(3500);
   const answers = await page.locator('text=这是一段用于回归的模拟回答。').count();
-  check(answers > 0, '切换前发过一轮，对话区有回答');
+  check(answers > 0, '发过一轮，对话区有回答');
 
-  const paramsBefore = await page.locator('[data-testid="playground-params-summary"]').innerText();
-  await page.locator('[data-testid="playground-card"]').locator('text=推理模型').first().click();
-  await sleep(800);
+  await ensureModelItems();
   await page.locator('[data-testid="playground-model-item-paw-e2e-base"]').click();
   await sleep(900);
+  await openToolsMenu();
   const paramsAfter = await page.locator('[data-testid="playground-params-summary"]').innerText();
   const answersAfter = await page.locator('text=这是一段用于回归的模拟回答。').count();
   console.log(`  [debug] 参数前: ${paramsBefore.replace(/\n/g, ' ')} | 后: ${paramsAfter.replace(/\n/g, ' ')}`);
   check(paramsBefore === paramsAfter, '切换模型后采样参数状态保留', paramsAfter.replace(/\n/g, ' '));
   check(answersAfter === answers, '切换模型后会话历史保留', `${answers} -> ${answersAfter}`);
-  const badgeTextA2 = await badge.innerText();
-  check(/场景\s*A/.test(badgeTextA2), '切回后徽标回到场景 A', badgeTextA2.replace(/\n/g, ' '));
-  const detailA = await page.locator('[data-testid="playground-cost-preview-detail"]').innerText();
-  check(detailA.includes('无版税'), '场景 A 预计花费不含版税（网关下发的 0.15 不适用于场景 A）', detailA.replace(/\n/g, ' '));
+  const chipAfterA = await page.locator('#apx-model-selector-value').innerText();
+  check(
+    chipAfterA !== chipAfterB,
+    '切回后胶囊短名跟着变回场景 A 模型',
+    `${chipAfterB.trim()} -> ${chipAfterA.trim()}`,
+  );
 
   check(pageErrors.length === 0, '无 JS 运行时错误', pageErrors.join(' | '));
 

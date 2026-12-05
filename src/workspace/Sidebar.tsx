@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -10,22 +10,58 @@ import {
 import { colors, fontSize, radius, spacing } from '../theme';
 import type { ChatSession } from '../store/useChatStore';
 import { useThemeStore } from '../store/useThemeStore';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { usePopoverDismiss } from '../hooks/usePopoverDismiss';
+import {
+  IconBrand,
+  IconClose,
+  IconKey,
+  IconModels,
+  IconMoon,
+  IconNewChat,
+  IconNodes,
+  IconSearch,
+  IconSettings,
+  IconSidebarToggle,
+  IconSun,
+  IconWalletCard,
+} from '../components/Icons';
 
 /**
- * 阶段二十八 P1 · 左侧边栏（Gemini 式）
- * ------------------------------------
- * 结构（自上而下）：
- *   ① 顶栏   —— Logo + 品牌名 + 「搜索历史」+「折叠侧边栏」
- *   ② 主行动 —— 「+ 发起新对话」（醒目圆角按钮）
- *   ③ 功能导航 —— 4 项（模型市场 / API 密钥与接入 / 余额与充值码 / 全网节点与分账公示）
- *   ④ 历史会话 —— 独立 overflow-y 滚动区，激活项用柔和胶囊高亮
- *   ⑤ 底部账户条 —— 余额 + 密钥尾号 + 充值 + 主题切换 + 更多
+ * 阶段二十八补丁 P28.2 · 左侧边栏（零穿帮重写）
+ * ============================================
  *
- * 纪律：
- *   · 底部账户条**吸底**，不随会话列表滚动；
- *   · 所有可点元素都有 `testID`（e2e 契约）；
- *   · 移动端（< 1024px）由父级以抽屉形式呈现，本组件只负责内容。
+ * 展开态（264px）
+ * -------------
+ *   ① 顶栏（56px）—— 品牌标记 + 「APIPaw」+ 两个图标按钮（搜索 / 折叠）
+ *                     ⚠️ **删掉了旧的「DECENTRALIZED COMPUTE」副标题**
+ *                        —— 它在 264px 宽度下必然被截断成「DECENTRALIZED…」。
+ *   ② 「发起新对话」—— 从实心绿胶囊改成**透明轻量行**（去噪）
+ *   ③ 功能导航（4 项）—— 全部换成线性 SVG 图标
+ *   ④ 历史会话 —— 独立滚动区；删除按钮**仅在悬停 / 聚焦时出现**
+ *   ⑤ 底部账户条 —— **无框融合**（只有一条极淡顶线），右侧一枚设置图标
+ *
+ * 收起态（68px 桌面轨道）
+ * -----------------------
+ *   ⚠️ **绝不渲染**：品牌文字、搜索框、导航文字、**整个历史会话列表**、
+ *      余额与密钥文本 —— 旧版把会话列表也塞进了 68px 轨道，
+ *      于是出现「半截蓝色胶囊 + 半截 ×」的经典穿帮。
+ *   ⇒ 只有一列图标：顶部折叠按钮 → 新对话 + 4 个导航 → 底部设置。
+ *
+ * 浮层纪律（P28.2）
+ * ---------------
+ *   · 底部设置菜单**向上弹出**；
+ *   · 全站浮层互斥（`useWorkspaceStore.openPopover`）；
+ *   · 点击外部 / Esc 关闭（`usePopoverDismiss`）。
  */
+
+/**
+ * RNW 专属：`title` 不是 RN 的 `ViewProps`，但 react-native-web 会把它
+ * **原样透传到 DOM**（`<div title="…">`）⇒ 浏览器原生 tooltip。
+ * 原生端没有这个 prop，故做一次类型断言（与 `CreatorListingEntryCard` 同一套路）。
+ */
+const titleAttr = (title: string) =>
+  ({ title } as unknown as React.ComponentProps<typeof TouchableOpacity>);
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -42,12 +78,24 @@ export interface SidebarProps {
   onOpenBalance: () => void;
   onOpenNetwork: () => void;
   onOpenDeveloper: () => void;
+  /** 业主口令解锁 / 退出 */
+  onOpenPasskey: () => void;
   onSwitchToOwner: () => void;
+  /** 当前是否已解锁业主视角（决定菜单里显示「解锁」还是「退出」） */
+  ownerUnlocked: boolean;
   balanceUsd: number;
   maskedKey: string;
   /** 当前密钥是否已配置（未配置时账户条要给出提示） */
   hasKey: boolean;
 }
+
+/** 功能导航（图标 + 文案）—— 收起态只渲染图标。 */
+const NAV_ITEMS = [
+  { key: 'models', label: '模型市场', testID: 'ws-nav-models' },
+  { key: 'apikey', label: 'API 密钥与接入', testID: 'ws-nav-apikey' },
+  { key: 'balance', label: '余额与充值码', testID: 'ws-nav-balance' },
+  { key: 'network', label: '全网节点与分账公示', testID: 'ws-nav-network' },
+] as const;
 
 export const Sidebar: React.FC<SidebarProps> = ({
   collapsed,
@@ -63,28 +111,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenBalance,
   onOpenNetwork,
   onOpenDeveloper,
+  onOpenPasskey,
   onSwitchToOwner,
+  ownerUnlocked,
   balanceUsd,
   maskedKey,
   hasKey,
 }) => {
   const themeMode = useThemeStore((s) => s.mode);
   const toggleTheme = useThemeStore((s) => s.toggle);
+  const openPopover = useWorkspaceStore((s) => s.openPopover);
+  const togglePopover = useWorkspaceStore((s) => s.togglePopover);
+  const setOpenPopover = useWorkspaceStore((s) => s.setOpenPopover);
+
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [moreOpen, setMoreOpen] = useState(false);
 
-  const navItems = useMemo(
-    () => [
-      { key: 'models', label: '模型市场', glyph: '◈', testID: 'ws-nav-models', onPress: onOpenModels },
-      { key: 'apikey', label: 'API 密钥与接入', glyph: '⚿', testID: 'ws-nav-apikey', onPress: onOpenApiKey },
-      { key: 'balance', label: '余额与充值码', glyph: '◎', testID: 'ws-nav-balance', onPress: onOpenBalance },
-      { key: 'network', label: '全网节点与分账公示', glyph: '⬡', testID: 'ws-nav-network', onPress: onOpenNetwork },
-    ],
+  const settingsOpen = openPopover === 'sidebar-settings';
+
+  const closeSettings = useCallback(() => setOpenPopover(null), [setOpenPopover]);
+  usePopoverDismiss(settingsOpen, closeSettings);
+
+  const navIcon = (key: string) => {
+    if (key === 'models') return <IconModels size={20} color={colors.textSecondary} />;
+    if (key === 'apikey') return <IconKey size={20} color={colors.textSecondary} />;
+    if (key === 'balance') return <IconWalletCard size={20} color={colors.textSecondary} />;
+    return <IconNodes size={20} color={colors.textSecondary} />;
+  };
+
+  const navHandler = useMemo(
+    () =>
+      ({
+        models: onOpenModels,
+        apikey: onOpenApiKey,
+        balance: onOpenBalance,
+        network: onOpenNetwork,
+      } as Record<string, () => void>),
     [onOpenModels, onOpenApiKey, onOpenBalance, onOpenNetwork],
   );
 
-  /** 搜索过滤：命中标题或消息正文（取前几条消息的摘要） */
+  /** 搜索过滤：命中标题或消息正文 */
   const visibleSessions = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return sessions;
@@ -94,113 +160,241 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   }, [sessions, query]);
 
-  const body = (
-    <>
+  /* ------------------------------------------------------------------ *
+   *  收起态（68px 纯图标轨道）
+   * ------------------------------------------------------------------ */
+  if (collapsed) {
+    return (
+      <View style={[styles.sidebar, styles.sidebarCollapsed]} id="apx-ws-sidebar">
+        <TouchableOpacity
+          style={styles.railBtn}
+          onPress={onToggleCollapse}
+          activeOpacity={0.7}
+          testID="ws-sidebar-expand"
+          accessibilityLabel="展开侧边栏"
+          id="apx-railbtn-expand"
+          {...titleAttr('展开侧边栏')}
+        >
+          <IconSidebarToggle size={20} color={colors.textSecondary} />
+        </TouchableOpacity>
+
+        <View style={styles.railGroup}>
+          <TouchableOpacity
+            style={styles.railBtn}
+            onPress={onNewChat}
+            activeOpacity={0.7}
+            testID="ws-new-chat"
+            accessibilityLabel="发起新对话"
+            id="apx-railbtn-newchat"
+            {...titleAttr('发起新对话')}
+          >
+            <IconNewChat size={20} color={colors.textSecondary} />
+          </TouchableOpacity>
+
+          {NAV_ITEMS.map((item) => (
+            <TouchableOpacity
+              key={item.key}
+              style={styles.railBtn}
+              onPress={navHandler[item.key]}
+              activeOpacity={0.7}
+              testID={item.testID}
+              accessibilityLabel={item.label}
+              id={`apx-railbtn-${item.key}`}
+              {...titleAttr(item.label)}
+            >
+              {navIcon(item.key)}
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <View style={styles.railSpacer} />
+
+        <TouchableOpacity
+          style={styles.railBtn}
+          onPress={() => togglePopover('sidebar-settings')}
+          activeOpacity={0.7}
+          testID="ws-settings-toggle"
+          accessibilityLabel="设置"
+          id="apx-railbtn-settings"
+          {...titleAttr('设置')}
+        >
+          <IconSettings size={20} color={colors.textSecondary} />
+        </TouchableOpacity>
+
+        {settingsOpen ? (
+          <View style={styles.railMenu} id="apx-popover-sidebar-settings" testID="ws-settings-panel">
+            <TouchableOpacity
+              style={styles.railMenuItem}
+              onPress={() => {
+                closeSettings();
+                onOpenBalance();
+              }}
+              activeOpacity={0.7}
+              testID="ws-menu-balance"
+            >
+              <IconWalletCard size={18} color={colors.textSecondary} />
+              <Text style={styles.railMenuText} numberOfLines={1}>余额与兑换充值码</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.railMenuItem}
+              onPress={() => {
+                closeSettings();
+                toggleTheme();
+              }}
+              activeOpacity={0.7}
+              testID="ws-theme-toggle"
+              accessibilityLabel={themeMode === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+            >
+              {themeMode === 'dark' ? (
+                <IconSun size={18} color={colors.textSecondary} />
+              ) : (
+                <IconMoon size={18} color={colors.textSecondary} />
+              )}
+              <Text style={styles.railMenuText} numberOfLines={1}>
+                {themeMode === 'dark' ? '浅色外观' : '深色外观'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.railMenuItem}
+              onPress={() => {
+                closeSettings();
+                onOpenApiKey();
+              }}
+              activeOpacity={0.7}
+              testID="ws-menu-apikey"
+            >
+              <IconKey size={18} color={colors.textSecondary} />
+              <Text style={styles.railMenuText} numberOfLines={1}>API 密钥设置</Text>
+            </TouchableOpacity>
+            <View style={styles.menuDivider} />
+            <TouchableOpacity
+              style={styles.railMenuItem}
+              onPress={() => {
+                closeSettings();
+                onSwitchToOwner();
+              }}
+              activeOpacity={0.7}
+              testID="ws-switch-owner"
+            >
+              <IconModels size={18} color={colors.textSecondary} />
+              <Text style={styles.railMenuText} numberOfLines={1}>切换至业主·创作者后台</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  展开态（264px）
+   * ------------------------------------------------------------------ */
+  return (
+    <View style={styles.sidebar} id="apx-ws-sidebar">
       {/* ---------------- ① 顶栏 ---------------- */}
       <View style={styles.brandRow}>
         <View style={styles.brandMark}>
-          <Text style={styles.brandMarkText}>◆</Text>
+          <IconBrand size={24} color={colors.accent} />
         </View>
-        {!collapsed && (
-          <View style={styles.brandTextCol}>
-            <Text style={styles.brandTitle} numberOfLines={1}>APIPaw Pocket</Text>
-            <Text style={styles.brandSub} numberOfLines={1}>DECENTRALIZED COMPUTE</Text>
-          </View>
-        )}
+        <Text style={styles.brandTitle} numberOfLines={1}>APIPaw</Text>
         <View style={styles.brandActions}>
           <TouchableOpacity
-            style={styles.iconBtn}
+            style={[styles.iconBtn, mobile && styles.iconBtnMobile]}
             onPress={() => setSearchOpen((v) => !v)}
-            activeOpacity={0.75}
+            activeOpacity={0.7}
             testID="ws-search-toggle"
+            accessibilityLabel="搜索历史会话"
+            id="apx-iconbtn-search"
           >
-            <Text style={styles.iconBtnText}>⌕</Text>
+            <IconSearch size={20} color={colors.textSecondary} />
           </TouchableOpacity>
-          {!mobile && (
+          {!mobile ? (
             <TouchableOpacity
-              style={styles.iconBtn}
+              style={[styles.iconBtn, mobile && styles.iconBtnMobile]}
               onPress={onToggleCollapse}
-              activeOpacity={0.75}
+              activeOpacity={0.7}
               testID="ws-collapse-toggle"
+              accessibilityLabel="折叠侧边栏"
+              id="apx-iconbtn-collapse"
             >
-              <Text style={styles.iconBtnText}>{collapsed ? '»' : '«'}</Text>
+              <IconSidebarToggle size={20} color={colors.textSecondary} />
             </TouchableOpacity>
-          )}
+          ) : null}
         </View>
       </View>
 
       {/* ---------------- 搜索框（默认收起）---------------- */}
-      {searchOpen && (
+      {searchOpen ? (
         <View style={styles.searchWrap}>
           <TextInput
             style={styles.searchInput}
             value={query}
             onChangeText={setQuery}
             placeholder="搜索历史会话"
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.placeholder}
             autoCapitalize="none"
             autoCorrect={false}
             testID="ws-search-input"
           />
-          {query.length > 0 && (
+          {query.length > 0 ? (
             <TouchableOpacity
               style={styles.searchClear}
               onPress={() => setQuery('')}
-              activeOpacity={0.75}
+              activeOpacity={0.7}
               testID="ws-search-clear"
+              accessibilityLabel="清空搜索"
+              id="apx-iconbtn-search-clear"
             >
-              <Text style={styles.searchClearText}>✕</Text>
+              <IconClose size={16} color={colors.textMuted} />
             </TouchableOpacity>
-          )}
+          ) : null}
         </View>
-      )}
+      ) : null}
 
-      {/* ---------------- ② 主行动 ---------------- */}
+      {/* ---------------- ② 主行动（去噪：透明轻量行）---------------- */}
       <TouchableOpacity
-        style={[styles.newChatBtn, collapsed && styles.newChatBtnCollapsed]}
+        style={styles.newChatBtn}
         onPress={onNewChat}
-        activeOpacity={0.85}
+        activeOpacity={0.75}
         id="apx-ws-newchat"
         testID="ws-new-chat"
+        accessibilityLabel="发起新对话"
       >
+        <IconNewChat size={20} color={colors.textBody} />
         <Text style={styles.newChatText} numberOfLines={1}>
-          {collapsed ? '+' : '+ 发起新对话'}
+          发起新对话
         </Text>
       </TouchableOpacity>
 
       {/* ---------------- ③ 功能导航（4 项）---------------- */}
       <View style={styles.navWrap}>
-        {navItems.map((item) => (
+        {NAV_ITEMS.map((item) => (
           <TouchableOpacity
             key={item.key}
-            style={[styles.navItem, collapsed && styles.navItemCollapsed]}
-            onPress={item.onPress}
+            style={styles.navItem}
+            onPress={navHandler[item.key]}
             activeOpacity={0.75}
             id={`apx-ws-navitem-${item.key}`}
             testID={item.testID}
+            accessibilityLabel={item.label}
           >
-            <Text style={styles.navGlyph}>{item.glyph}</Text>
-            {!collapsed && (
-              <Text style={styles.navLabel} numberOfLines={1}>
-                {item.label}
-              </Text>
-            )}
+            {navIcon(item.key)}
+            <Text style={styles.navLabel} numberOfLines={1}>
+              {item.label}
+            </Text>
           </TouchableOpacity>
         ))}
       </View>
 
       {/* ---------------- ④ 历史会话 ---------------- */}
-      {!collapsed && (
-        <Text style={styles.sectionTitle} numberOfLines={1}>
-          历史会话
-        </Text>
-      )}
+      <Text style={styles.sectionTitle} numberOfLines={1}>
+        历史会话
+      </Text>
       <ScrollView
         style={styles.sessionsScroll}
         contentContainerStyle={styles.sessionsContent}
         showsVerticalScrollIndicator={false}
       >
-        {visibleSessions.length === 0 && !collapsed ? (
+        {visibleSessions.length === 0 ? (
           <Text style={styles.sessionsEmpty}>
             {query ? '没有匹配的会话' : '还没有会话 —— 点「发起新对话」开始'}
           </Text>
@@ -208,16 +402,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {visibleSessions.map((s) => {
           const active = s.id === activeId;
           return (
-            <View key={s.id} style={styles.sessionRow}>
+            <View
+              key={s.id}
+              style={styles.sessionRow}
+              id={`apx-ws-session-row-${s.id}`}
+            >
               <TouchableOpacity
-                style={[
-                  styles.sessionItem,
-                  active && styles.sessionItemActive,
-                ]}
+                style={[styles.sessionItem, active && styles.sessionItemActive]}
                 onPress={() => onSelectSession(s.id)}
                 activeOpacity={0.75}
                 id={active ? 'apx-ws-session-active' : 'apx-ws-session'}
                 testID={`ws-session-${s.id}`}
+                accessibilityLabel={s.title}
               >
                 <Text
                   style={[styles.sessionTitle, active && styles.sessionTitleActive]}
@@ -229,92 +425,143 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <TouchableOpacity
                 style={styles.sessionDelete}
                 onPress={() => onDeleteSession(s.id)}
-                activeOpacity={0.75}
+                activeOpacity={0.7}
                 testID={`ws-session-delete-${s.id}`}
+                accessibilityLabel="删除会话"
+                id={`apx-ws-session-del-${s.id}`}
               >
-                <Text style={styles.sessionDeleteText}>✕</Text>
+                <IconClose size={16} color={colors.textMuted} />
               </TouchableOpacity>
             </View>
           );
         })}
       </ScrollView>
 
-      {/* ---------------- ⑤ 底部账户条（吸底）---------------- */}
+      {/* ---------------- ⑤ 底部账户条（无框融合）---------------- */}
       <View style={styles.accountBar} id="apx-ws-account">
-        {!collapsed && (
-          <>
-            <View style={styles.accountTop}>
-              <Text style={styles.accountBalance} testID="ws-account-balance">
-                ${balanceUsd.toFixed(2)} USD
-              </Text>
-              <TouchableOpacity
-                style={styles.topupBtn}
-                onPress={onOpenBalance}
-                activeOpacity={0.8}
-                testID="ws-topup-btn"
-              >
-                <Text style={styles.topupText}>充值</Text>
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.accountKey} testID="ws-account-key" numberOfLines={1}>
-              {hasKey ? maskedKey : '未配置密钥'}
+        <TouchableOpacity
+          style={styles.accountLeft}
+          onPress={onOpenBalance}
+          activeOpacity={0.75}
+          testID="ws-topup-btn"
+          accessibilityLabel="余额与充值码"
+        >
+          <View style={styles.accountAvatar}>
+            <IconWalletCard size={16} color={colors.accentInk} />
+          </View>
+          <View style={styles.accountTextCol}>
+            <Text style={styles.accountBalance} testID="ws-account-balance" numberOfLines={1}>
+              ${balanceUsd.toFixed(2)} USD
             </Text>
-          </>
-        )}
-        <View style={styles.accountActions}>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={toggleTheme}
-            activeOpacity={0.75}
-            testID="ws-theme-toggle"
-            accessibilityLabel={themeMode === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+            <Text style={styles.accountKey} testID="ws-account-key" numberOfLines={1}>
+              {hasKey ? maskedKey : '点击配置密钥'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.iconBtn, mobile && styles.iconBtnMobile]}
+          onPress={() => togglePopover('sidebar-settings')}
+          activeOpacity={0.7}
+          testID="ws-settings-toggle"
+          accessibilityLabel="设置"
+          id="apx-iconbtn-settings"
+        >
+          <IconSettings size={20} color={colors.textSecondary} />
+        </TouchableOpacity>
+
+        {/* 设置菜单（向上弹出） */}
+        {settingsOpen ? (
+          <View
+            style={styles.settingsMenu}
+            id="apx-popover-sidebar-settings"
+            testID="ws-settings-panel"
           >
-            <Text style={styles.iconBtnText}>{themeMode === 'dark' ? '🌙' : '☀'}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => setMoreOpen((v) => !v)}
-            activeOpacity={0.75}
-            testID="ws-more-menu"
-          >
-            <Text style={styles.iconBtnText}>⋯</Text>
-          </TouchableOpacity>
-        </View>
+            <TouchableOpacity
+              style={styles.settingsItem}
+              onPress={() => {
+                closeSettings();
+                onOpenBalance();
+              }}
+              activeOpacity={0.75}
+              testID="ws-menu-balance"
+            >
+              <IconWalletCard size={18} color={colors.textSecondary} />
+              <Text style={styles.settingsItemText} numberOfLines={1}>余额与兑换充值码</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.settingsItem}
+              onPress={() => {
+                closeSettings();
+                toggleTheme();
+              }}
+              activeOpacity={0.75}
+              testID="ws-theme-toggle"
+              accessibilityLabel={themeMode === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+            >
+              {themeMode === 'dark' ? (
+                <IconSun size={18} color={colors.textSecondary} />
+              ) : (
+                <IconMoon size={18} color={colors.textSecondary} />
+              )}
+              <Text style={styles.settingsItemText} numberOfLines={1}>
+                {themeMode === 'dark' ? '浅色外观' : '深色外观'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.settingsItem}
+              onPress={() => {
+                closeSettings();
+                onOpenApiKey();
+              }}
+              activeOpacity={0.75}
+              testID="ws-menu-apikey"
+            >
+              <IconKey size={18} color={colors.textSecondary} />
+              <Text style={styles.settingsItemText} numberOfLines={1}>API 密钥设置</Text>
+            </TouchableOpacity>
+            <View style={styles.menuDivider} />
+            <TouchableOpacity
+              style={styles.settingsItem}
+              onPress={() => {
+                closeSettings();
+                onSwitchToOwner();
+              }}
+              activeOpacity={0.75}
+              testID="ws-switch-owner"
+            >
+              <IconModels size={18} color={colors.textSecondary} />
+              <Text style={styles.settingsItemText} numberOfLines={1}>切换至业主·创作者后台</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.settingsItem}
+              onPress={() => {
+                closeSettings();
+                onOpenPasskey();
+              }}
+              activeOpacity={0.75}
+              testID="ws-menu-passkey"
+            >
+              <IconKey size={18} color={colors.textSecondary} />
+              <Text style={styles.settingsItemText} numberOfLines={1}>
+                {ownerUnlocked ? '退出业主口令' : '业主口令解锁'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.settingsItem}
+              onPress={() => {
+                closeSettings();
+                onOpenDeveloper();
+              }}
+              activeOpacity={0.75}
+              testID="ws-open-developer"
+            >
+              <IconModels size={18} color={colors.textSecondary} />
+              <Text style={styles.settingsItemText} numberOfLines={1}>开发者面板（用量 / 账本 / 风控）</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </View>
-
-      {/* 更多菜单 */}
-      {moreOpen && (
-        <View style={styles.moreMenu} testID="ws-more-menu-panel">
-          <TouchableOpacity
-            style={styles.moreItem}
-            onPress={() => {
-              setMoreOpen(false);
-              onSwitchToOwner();
-            }}
-            activeOpacity={0.75}
-            testID="ws-switch-owner"
-          >
-            <Text style={styles.moreItemText}>切换至业主/创作者后台</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.moreItem}
-            onPress={() => {
-              setMoreOpen(false);
-              onOpenDeveloper();
-            }}
-            activeOpacity={0.75}
-            testID="ws-open-developer"
-          >
-            <Text style={styles.moreItemText}>开发者面板（用量 / 账本 / 风控）</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-    </>
-  );
-
-  return (
-    <View style={[styles.sidebar, collapsed && styles.sidebarCollapsed]} id="apx-ws-sidebar">
-      {body}
     </View>
   );
 };
@@ -325,95 +572,112 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRightWidth: 1,
     borderRightColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
+    backgroundColor: colors.card,
+    paddingHorizontal: spacing.sm,
+    paddingTop: 0,
     paddingBottom: spacing.sm,
-    gap: spacing.md,
+    gap: spacing.sm,
+    overflow: 'hidden',
   },
+  /** 桌面收起轨道：68px，**只放图标** */
   sidebarCollapsed: {
     width: 68,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.xs,
     alignItems: 'center',
+    gap: spacing.xs,
+    paddingTop: spacing.sm,
+    /**
+     * ⚠️ 收起态必须允许浮层溢出轨道 ——
+     *    设置菜单（232px）要挂在轨道**右侧**，若沿用展开态的 `overflow:hidden`
+     *    就会被裁成 64px 宽的一条 ⇒ 经典「半截菜单」穿帮。
+     */
+    overflow: 'visible',
   },
 
   /* ---- ① 顶栏 ---- */
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 34 },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    height: 56,
+    paddingHorizontal: spacing.xs,
+  },
   brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+    width: 24,
+    height: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.accentSoft,
-    borderWidth: 1,
-    borderColor: colors.accent,
   },
-  brandMarkText: { color: colors.accentInk, fontSize: 12 },
-  brandTextCol: { flexShrink: 1, flex: 1 },
-  brandTitle: { color: colors.textPrimary, fontSize: fontSize.lg, fontWeight: '800' },
-  brandSub: {
-    color: colors.textMuted,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
-  },
-  brandActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  brandTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '700', flexShrink: 1 },
+  brandActions: { flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: 'auto' },
+  /** 36×36 圆形命中区（移动端 ≥ 40px） */
   iconBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconBtnText: { color: colors.textSecondary, fontSize: fontSize.md, fontWeight: '700' },
+  /** 移动端（抽屉态）触控命中区放大到 40×40 */
+  iconBtnMobile: { width: 40, height: 40 },
 
   /* ---- 搜索 ---- */
   searchWrap: { position: 'relative' },
   searchInput: {
-    backgroundColor: colors.card,
+    backgroundColor: colors.cardSolid,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.capsuleBorder,
     borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
+    paddingLeft: spacing.md,
+    paddingRight: 36,
     paddingVertical: 7,
     color: colors.textPrimary,
     fontSize: fontSize.sm,
+    // @ts-expect-error RN Web 专属：去掉浏览器默认聚焦描边
+    outlineStyle: 'none',
   },
-  searchClear: { position: 'absolute', right: 8, top: 6 },
-  searchClearText: { color: colors.textMuted, fontSize: fontSize.sm, fontWeight: '700' },
-
-  /* ---- ② 主行动 ---- */
-  newChatBtn: {
-    backgroundColor: colors.accent,
-    borderRadius: radius.pill,
-    paddingVertical: 10,
-    paddingHorizontal: spacing.lg,
+  searchClear: {
+    position: 'absolute',
+    right: 4,
+    top: 4,
+    width: 28,
+    height: 28,
+    borderRadius: 999,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  newChatBtnCollapsed: { paddingHorizontal: 0, width: 44 },
-  newChatText: { color: colors.onAccent, fontSize: fontSize.md, fontWeight: '800' },
+
+  /* ---- ② 主行动（透明轻量行）---- */
+  newChatBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    height: 40,
+    borderRadius: 999,
+    paddingHorizontal: spacing.md,
+  },
+  newChatText: { color: colors.textBody, fontSize: fontSize.md, fontWeight: '600', flexShrink: 1 },
 
   /* ---- ③ 功能导航 ---- */
   navWrap: { gap: 2 },
   navItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: 8,
+    gap: spacing.md,
+    height: 40,
     paddingHorizontal: spacing.md,
-    borderRadius: 10,
+    borderRadius: 999,
   },
-  navItemCollapsed: { paddingHorizontal: 0, width: 44, justifyContent: 'center' },
-  navGlyph: { color: colors.textSecondary, fontSize: fontSize.md, width: 18, textAlign: 'center' },
   navLabel: { color: colors.textBody, fontSize: fontSize.md, fontWeight: '600', flexShrink: 1 },
 
   /* ---- ④ 历史会话 ---- */
   sectionTitle: {
     color: colors.textMuted,
-    fontSize: fontSize.xs,
-    fontWeight: '800',
-    letterSpacing: 1,
+    fontSize: 12,
+    fontWeight: '700',
     paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    paddingBottom: 6,
   },
   sessionsScroll: { flex: 1, minHeight: 60 },
   sessionsContent: { gap: 2, paddingBottom: spacing.sm },
@@ -424,62 +688,127 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  sessionRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  sessionRow: { flexDirection: 'row', alignItems: 'center' },
   sessionItem: {
     flex: 1,
-    paddingVertical: 8,
+    height: 38,
     paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
+    borderRadius: 999,
     justifyContent: 'center',
   },
-  sessionItemActive: { backgroundColor: colors.pill },
+  sessionItemActive: { backgroundColor: colors.sessionActive },
   sessionTitle: { color: colors.textBody, fontSize: fontSize.sm, fontWeight: '600' },
-  sessionTitleActive: { color: colors.pillInk, fontWeight: '800' },
+  sessionTitleActive: { color: colors.sessionActiveInk, fontWeight: '800' },
   sessionDelete: {
-    width: 26,
-    height: 26,
+    width: 28,
+    height: 28,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sessionDeleteText: { color: colors.textMuted, fontSize: fontSize.xs, fontWeight: '700' },
 
-  /* ---- ⑤ 账户条 ---- */
+  /* ---- ⑤ 底部账户条（无框融合）---- */
   accountBar: {
     borderTopWidth: 1,
-    borderTopColor: colors.divider,
+    borderTopColor: colors.sideDivider,
     paddingTop: spacing.sm,
-    gap: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
-  accountTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  accountBalance: { color: colors.textPrimary, fontSize: fontSize.md, fontWeight: '800' },
-  topupBtn: {
+  accountLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: 999,
+    paddingHorizontal: 2,
+    minWidth: 0,
+  },
+  accountAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.accentSoft,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: colors.accent,
   },
-  topupText: { color: colors.accentInk, fontSize: fontSize.xs, fontWeight: '800' },
-  accountKey: { color: colors.textMuted, fontSize: fontSize.xs },
-  accountActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  accountTextCol: { flex: 1, minWidth: 0 },
+  accountBalance: { color: colors.textPrimary, fontSize: 13, fontWeight: '700' },
+  accountKey: { color: colors.textMuted, fontSize: 11 },
 
-  /* ---- 更多菜单 ---- */
-  moreMenu: {
+  /* ---- 设置菜单（向上弹出）---- */
+  settingsMenu: {
     position: 'absolute',
-    right: spacing.md,
-    bottom: 92,
-    minWidth: 230,
-    backgroundColor: colors.cardSolid,
-    borderRadius: radius.md,
+    bottom: 56,
+    right: spacing.sm,
+    width: 244,
+    backgroundColor: colors.menuBg,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 4,
+    borderColor: colors.capsuleBorder,
+    paddingVertical: 6,
     gap: 2,
-    zIndex: 40,
+    zIndex: 90,
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
   },
-  moreItem: { paddingVertical: 9, paddingHorizontal: spacing.md },
-  moreItemText: { color: colors.textBody, fontSize: fontSize.sm, fontWeight: '600' },
+  settingsItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    height: 44,
+    paddingHorizontal: spacing.md,
+  },
+  settingsItemText: { color: colors.textBody, fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  menuDivider: {
+    height: 1,
+    backgroundColor: colors.divider,
+    marginVertical: 4,
+    marginHorizontal: spacing.md,
+  },
+
+  /* ---- 收起轨道 ---- */
+  railGroup: { alignItems: 'center', gap: spacing.xs, marginTop: spacing.sm },
+  railBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  railSpacer: { flex: 1 },
+  railMenu: {
+    position: 'absolute',
+    bottom: 8,
+    /** 挂在 68px 轨道**右侧**（不裁切） */
+    left: 72,
+    width: 232,
+    backgroundColor: colors.menuBg,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.capsuleBorder,
+    paddingVertical: 6,
+    gap: 2,
+    zIndex: 90,
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
+  },
+  railMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    height: 44,
+    paddingHorizontal: spacing.md,
+  },
+  railMenuText: { color: colors.textBody, fontSize: 14, fontWeight: '600', flexShrink: 1 },
 });
 
 export default Sidebar;

@@ -11,6 +11,7 @@ import { colors, fontSize, radius, spacing } from '../theme';
 import PublicNodeCard from '../components/PublicNodeCard';
 import LiveSettlementFeed from '../components/LiveSettlementFeed';
 import NodeLeaderboardCard from '../components/NodeLeaderboardCard';
+import { IconClose } from '../components/Icons';
 
 /**
  * 阶段二十八 P1 · 「全网节点与分账公示」抽屉
@@ -42,7 +43,7 @@ const NetworkDrawer: React.FC<NetworkDrawerProps> = ({ visible, onClose }) => (
             activeOpacity={0.75}
             testID="ws-network-close"
           >
-            <Text style={styles.closeText}>✕</Text>
+            <IconClose size={18} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
         <ScrollView

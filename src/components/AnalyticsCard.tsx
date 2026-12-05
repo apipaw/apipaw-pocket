@@ -17,6 +17,7 @@ import {
 } from '../api/cloudClient';
 import Slider from './Slider';
 import { colors, fontSize, radius, spacing } from '../theme';
+import { IconAlert, IconCheck, IconClose } from './Icons';
 
 // ----------------- 常量 -----------------
 const CHART_HEIGHT = 156;
@@ -378,8 +379,18 @@ const LimitSlider: React.FC<LimitSliderProps> = ({ value, spentToday, syncState,
           今日已用 ${spentToday.toFixed(4)} · 剩余 ${Math.max(0, value - spentToday).toFixed(2)}
         </Text>
         {syncState === 'syncing' && <Text style={styles.syncSyncing}>同步中...</Text>}
-        {syncState === 'done' && <Text style={styles.syncDone}>✓ 已同步至网关</Text>}
-        {syncState === 'error' && <Text style={styles.syncError}>✕ 同步失败</Text>}
+        {syncState === 'done' && (
+          <View style={styles.syncRow}>
+            <IconCheck size={13} color={colors.accentInk} />
+            <Text style={styles.syncDone}>已同步至网关</Text>
+          </View>
+        )}
+        {syncState === 'error' && (
+          <View style={styles.syncRow}>
+            <IconClose size={13} color={colors.dangerInk} />
+            <Text style={styles.syncError}>同步失败</Text>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -485,7 +496,10 @@ const AnalyticsCard: React.FC = () => {
         </View>
       ) : error ? (
         <View style={styles.errorWrap}>
-          <Text style={styles.errorText}>⚠️ {error}</Text>
+          <View style={styles.syncRow}>
+            <IconAlert size={13} color={colors.dangerInk} />
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
           <Text style={styles.errorHint}>请确认云端网关 cloud.apipaw.com 可达，且 API Key 有效</Text>
         </View>
       ) : (
@@ -841,6 +855,7 @@ const styles = StyleSheet.create({
   syncSyncing: { color: colors.warn, fontSize: 12, fontWeight: '700' },
   syncDone: { color: colors.accent, fontSize: 12, fontWeight: '700' },
   syncError: { color: colors.danger, fontSize: 12, fontWeight: '700' },
+  syncRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
 });
 
 export default AnalyticsCard;

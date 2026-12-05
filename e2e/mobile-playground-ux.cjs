@@ -193,10 +193,11 @@ async function isTruncated(locator) {
 /**
  * 模型选择器触发框的版式测量（纯几何，不看截图）。
  *
+ * P28.2：触发框被压成**极简胶囊** —— 只有「短模型名 + 展开箭头（SVG）」，
+ *    标签胶囊（版税/节点数）搬进了模型菜单里的条目行。
  * 返回：
  *   nameRect    —— 模型名文本块
- *   badgeRect   —— 标签胶囊行（窄屏）/ 右侧胶囊列（宽屏）
- *   chevronRect —— 下拉箭头 ▾
+ *   chevronRect —— 下拉箭头（现在是 SVG，不是 ▾ 文本）
  *   selRect     —— 触发框整体
  *   lines       —— 模型名实际占了几行（按 computed line-height 折算）
  */
@@ -204,36 +205,18 @@ async function measureSelector(page) {
   return page.evaluate(() => {
     const nameEl = document.querySelector('#apx-model-selector-value');
     const selEl = document.querySelector('[data-testid="playground-model-selector"]');
-    const badgeEl =
-      document.querySelector('[data-testid="playground-model-selector-badges"]') ||
-      document.querySelector('[data-testid="playground-model-selector-right"]');
-    if (!nameEl || !selEl || !badgeEl) return null;
+    if (!nameEl || !selEl) return null;
 
     const r = (el) => {
       const b = el.getBoundingClientRect();
       return { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, right: b.right };
     };
-    // 箭头：Gemini 式下拉的展开/收起态是 ▾ / ▴，两种都要认
-    let chevronEl = null;
-    const nameCol = nameEl.parentElement;
-    const nameRow = nameCol ? nameCol.parentElement : null;
-    if (nameRow) {
-      const kids = Array.from(nameRow.children || []);
-      for (const k of kids) {
-        if (k !== nameCol && /^[▾▴]$/.test((k.textContent || '').trim())) chevronEl = k;
-      }
-    }
-    if (!chevronEl && badgeEl) {
-      const kids = Array.from(badgeEl.children || []);
-      for (const k of kids) {
-        if (/^[▾▴]$/.test((k.textContent || '').trim())) chevronEl = k;
-      }
-    }
+    // 箭头现在是手写 SVG（<svg>）⇒ 直接取触发框里的第一个 svg
+    const chevronEl = selEl.querySelector('svg');
     const cs = getComputedStyle(nameEl);
     const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2 || 20;
     return {
       nameRect: r(nameEl),
-      badgeRect: r(badgeEl),
       chevronRect: chevronEl ? r(chevronEl) : null,
       selRect: r(selEl),
       lines: Math.max(1, Math.round(r(nameEl).height / lh)),
@@ -244,13 +227,24 @@ async function measureSelector(page) {
 
 /** 在弹层里选中某个模型（按 id），并关掉弹层 */
 async function selectModel(page, modelId) {
-  await page.locator('[data-testid="playground-card"]').locator('text=推理模型').first().click();
+  // P28.2：模型入口 = 工具条右侧的**模型胶囊**（不再是「推理模型」文案）
+  await page.locator('[data-testid="playground-model-selector"]').first().click();
   await sleep(700);
   const item = page.locator(`[data-testid="playground-model-item-${modelId}"]`).first();
   if (!(await item.count())) return false;
   await item.click();
   await sleep(700);
   return true;
+}
+
+/** 幂等地打开「+」工具菜单（P28.2：采样参数/黄金记忆都收进了这里） */
+async function ensureToolsMenu(page) {
+  const pop = page.locator('[data-testid="playground-tools-popover"]');
+  if ((await pop.count()) === 0) {
+    await page.locator('[data-testid="playground-tools-toggle"]').first().click();
+  }
+  await sleep(600);
+  return (await pop.count()) > 0;
 }
 
 // ----------------- 主流程 -----------------
@@ -311,12 +305,13 @@ async function runViewport(browser, vp) {
   const selValue = (await page.locator('#apx-model-selector-value').first().innerText().catch(() => '')) || '';
   check(
     '② 默认模型落在在线可推理模型（不是 DeepSeek-R1）',
-    !/DeepSeek/i.test(selValue) && /Qwen|APIPaw/i.test(selValue),
+    !/DeepSeek/i.test(selValue) && /Qwen|APIPaw|Smart Router|MoA/i.test(selValue),
     selValue.replace(/\n/g, ' '),
   );
 
   // ---- ① 模型弹层不透明 ----
-  await page.locator('[data-testid="playground-card"]').locator('text=推理模型').first().click();
+  // P28.2：入口改成工具条右侧的**模型胶囊**
+  await page.locator('[data-testid="playground-model-selector"]').first().click();
   await sleep(900);
   const sheet = page.locator('[data-testid="playground-model-item-apipaw-auto"]').first();
   const sheetBox = sheet.locator('xpath=ancestor::*[contains(@style,"border-radius")][1]').first();
@@ -402,7 +397,8 @@ async function runViewport(browser, vp) {
   const offlineToggle = page.locator('[data-testid="playground-offline-models-toggle"]');
   check('② 离线模型折叠分组存在', (await offlineToggle.count()) > 0);
   const toggleText = (await offlineToggle.innerText().catch(() => '')) || '';
-  check('② 折叠分组标题含数量', /离线模型\s*\(\s*2\s*\)/.test(toggleText), toggleText.replace(/\n/g, ' '));
+  // P28.2：折叠分组文案改成 Gemini 式的「展开 N 个离线模型」
+  check('② 折叠分组标题含数量', /展开\s*2\s*个离线模型/.test(toggleText), toggleText.replace(/\n/g, ' '));
   const offlineBefore = await page.locator('[data-testid="playground-model-item-deepseek-r1"]').count();
   check('② 收起时离线模型不在列表里', offlineBefore === 0, `count=${offlineBefore}`);
   const onlineItem = page.locator('[data-testid="playground-model-item-qwen2.5:0.5b"]');
@@ -433,9 +429,17 @@ async function runViewport(browser, vp) {
    *    业务意图不变：窄屏只露一行摘要，展开才见完整控件。
    *    （旧的「本次预计花费」预览条被有意移除 —— 花费统一由回答下方的
    *      **实测收据**呈现，下面的「③ 账单小票」一组仍在断言实付金额。）
+   *
+   * P28.2：采样参数入口整体搬进了「+」工具菜单 ⇒ 必须先开菜单。
    */
+  await ensureToolsMenu(page);
   const paramsToggle = page.locator('[data-testid="playground-params-toggle"]');
   check('③ 窄屏出现采样参数入口', (await paramsToggle.count()) > 0 && (await paramsToggle.isVisible()));
+  const paramsPanel = page.locator('[data-testid="playground-params-panel"]');
+  check('③ 收起时采样参数面板不可见', !(await paramsPanel.isVisible().catch(() => false)));
+  await paramsToggle.click();
+  await sleep(600);
+  check('③ 展开后采样参数面板可见', await paramsPanel.isVisible().catch(() => false));
   const paramsSummary = page.locator('[data-testid="playground-params-summary"]');
   const summaryText = (await paramsSummary.innerText().catch(() => '')) || '';
   check(
@@ -443,11 +447,6 @@ async function runViewport(browser, vp) {
     /T=\d/.test(summaryText) && /top_p=\d/.test(summaryText) && /max=\d/.test(summaryText),
     summaryText.replace(/\n/g, ' '),
   );
-  const paramsPanel = page.locator('[data-testid="playground-params-panel"]');
-  check('③ 收起时采样参数面板不可见', !(await paramsPanel.isVisible().catch(() => false)));
-  await paramsToggle.click();
-  await sleep(600);
-  check('③ 展开后采样参数面板可见', await paramsPanel.isVisible().catch(() => false));
   const panelBox = await paramsPanel.boundingBox();
   check(
     '③ 参数面板向上弹出且不越出视口',
@@ -456,22 +455,24 @@ async function runViewport(browser, vp) {
   );
   await paramsToggle.click();
   await sleep(400);
+  // 收起工具菜单，避免它盖住后面的输入区几何断言
+  await page.keyboard.press('Escape');
+  await sleep(300);
 
-  const termBox = await page.locator('#apx-term').boundingBox();
-  const scrollBox = await page.locator('#apx-term > *').last().boundingBox().catch(() => null);
-  const termH = termBox ? termBox.height : 0;
-  const scrollH = scrollBox ? scrollBox.height : 0;
   /**
-   * ⚠️ 阶段二十八：对话区不再有「≤ 55vh」的上限 ——
-   *    Gemini 式布局里对话列**吃满剩余高度**（输入舱浮在底部），
-   *    上限约束改为「输入舱完整贴底、对话区仍足够高」。
+   * ⚠️ 阶段二十八 P3：空会话首屏**整体居中**（欢迎语 + 输入舱 + 快捷问题），
+   *    此时 DOM 里**还没有** `#apx-term`（对话区只在有消息后才挂载）。
+   *    所以这里只断言「输入舱完整落在视口内」，对话区高度挪到发消息之后量。
    */
-  check('③ 对话区高度充足（≥ 340px）', termH >= 340, `term=${Math.round(termH)}px, scroll=${Math.round(scrollH)}px, vh=${vp.height}`);
-  const composerBox = await page.locator('#apx-ws-composer').boundingBox();
+  const emptyComposerBox = await page.locator('#apx-ws-composer').boundingBox();
   check(
-    '③ 输入舱贴底且完整可见（不用滚动）',
-    !!composerBox && composerBox.y + composerBox.height <= vp.height + 1 && composerBox.y >= 0,
-    composerBox ? `y=${Math.round(composerBox.y)} bottom=${Math.round(composerBox.y + composerBox.height)}` : 'n/a',
+    '③ 空会话首屏输入舱完整可见（不用滚动）',
+    !!emptyComposerBox &&
+      emptyComposerBox.y + emptyComposerBox.height <= vp.height + 1 &&
+      emptyComposerBox.y >= 0,
+    emptyComposerBox
+      ? `y=${Math.round(emptyComposerBox.y)} bottom=${Math.round(emptyComposerBox.y + emptyComposerBox.height)}`
+      : 'n/a',
   );
 
   // ---- ③/④ 发一条消息，产出指标卡与账单小票 ----
@@ -492,6 +493,33 @@ async function runViewport(browser, vp) {
    */
   await page.waitForSelector('[data-testid="playground-receipt-bar"]', { timeout: 30000 });
   await sleep(1500);
+
+  /**
+   * ⚠️ 阶段二十八：对话区不再有「≤ 55vh」的上限 ——
+   *    Gemini 式布局里对话列**吃满剩余高度**（输入舱浮在底部），
+   *    上限约束改为「输入舱完整贴底、对话区仍足够高」。
+   *    （空会话首屏没有对话区 ⇒ 这里在发出第一条消息之后量。）
+   */
+  const termBox = await page.locator('#apx-term').boundingBox();
+  const scrollBox = await page.locator('#apx-term > *').last().boundingBox().catch(() => null);
+  const termH = termBox ? termBox.height : 0;
+  const scrollH = scrollBox ? scrollBox.height : 0;
+  check(
+    '③ 对话区高度充足（≥ 340px）',
+    termH >= 340,
+    `term=${Math.round(termH)}px, scroll=${Math.round(scrollH)}px, vh=${vp.height}`,
+  );
+  const composerBox = await page.locator('#apx-ws-composer').boundingBox();
+  check(
+    '③ 输入舱贴底且完整可见（不用滚动）',
+    !!composerBox &&
+      composerBox.y + composerBox.height <= vp.height + 1 &&
+      composerBox.y >= 0 &&
+      vp.height - (composerBox.y + composerBox.height) <= 80,
+    composerBox
+      ? `y=${Math.round(composerBox.y)} bottom=${Math.round(composerBox.y + composerBox.height)} vh=${vp.height}`
+      : 'n/a',
+  );
 
   // ---- ③ 账单小票折叠为一行 ----
   const receiptSummary = page.locator('[data-testid="playground-cost-summary-mobile"]');
@@ -550,12 +578,16 @@ async function runViewport(browser, vp) {
     check(`④ ${tid} 文本零省略号`, truncated.length === 0, truncated.join(' | '));
   }
 
-  // ---- ⑤ 窄屏：模型选择触发框（Gemini 式内嵌下拉）版式 ----
+  // ---- ⑤ 窄屏：模型选择触发框（Gemini 式极简胶囊）版式 ----
   /**
    * ⚠️ 阶段二十八：旧版「窄屏上下两行 / 宽屏左右并排」的双版式被 Gemini 式
    *    内嵌下拉统一了 —— 左侧「推理模型 + 模型名」两行，右侧「标签胶囊 + 箭头」。
    *    业务意图（模型名不能被挤成碎断字、胶囊不遮名字、箭头留在最右）全部保留，
    *    这里按新结构复述为几何断言。
+   *
+   * P28.2：胶囊进一步瘦成「短模型名 + 箭头」，标签胶囊（版税/节点数）搬进了
+   *    模型菜单条目 —— 于是「名称与标签不重叠」自然成立，
+   *    改成断言「名称与箭头不重叠 + 箭头贴最右 + 名称零省略号」。
    */
   for (const m of [
     { id: 'apipaw-auto', label: 'APIPaw Smart Router' },
@@ -572,8 +604,8 @@ async function runViewport(browser, vp) {
       continue;
     }
     const name = mm.nameRect;
-    const badge = mm.badgeRect;
     const sel = mm.selRect;
+    const chevron = mm.chevronRect;
     check(
       `⑤ ${m.label} 模型名不被挤成碎断行（≤ 2 行）`,
       mm.lines <= 2,
@@ -585,30 +617,20 @@ async function runViewport(browser, vp) {
       mm.text,
     );
     check(
-      `⑤ ${m.label} 模型名宽度充足（≥ 触发框 55%）`,
-      name.width >= sel.width * 0.55,
-      `name=${Math.round(name.width)}px / selector=${Math.round(sel.width)}px`,
+      `⑤ ${m.label} 模型名宽度充足（吃掉箭头以外的全部空间）`,
+      !!chevron && name.width >= sel.width - chevron.width - 30,
+      `name=${Math.round(name.width)}px / selector=${Math.round(sel.width)}px / chevron=${chevron ? Math.round(chevron.width) : 'n/a'}px`,
     );
     check(
-      `⑤ ${m.label} 标签胶囊与名称不重叠`,
-      !(
-        name.right > badge.x + 2 &&
-        badge.right > name.x + 2 &&
-        name.bottom > badge.top + 2 &&
-        badge.bottom > name.top + 2
-      ),
-      `name=[${Math.round(name.x)},${Math.round(name.right)}]×[${Math.round(name.top)},${Math.round(name.bottom)}] badge=[${Math.round(badge.x)},${Math.round(badge.right)}]×[${Math.round(badge.top)},${Math.round(badge.bottom)}]`,
-    );
-    check(
-      `⑤ ${m.label} 胶囊列与箭头都在触发框内`,
-      badge.top >= sel.top - 2 && badge.bottom <= sel.bottom + 2,
-      `sel.top=${Math.round(sel.top)} sel.bottom=${Math.round(sel.bottom)} badge=[${Math.round(badge.top)},${Math.round(badge.bottom)}]`,
+      `⑤ ${m.label} 模型名与展开箭头不重叠`,
+      !chevron || name.right <= chevron.x + 1,
+      `name.right=${Math.round(name.right)} chevron.x=${chevron ? Math.round(chevron.x) : 'n/a'}`,
     );
     check(
       `⑤ ${m.label} 下拉箭头留在最右`,
-      !!mm.chevronRect && mm.chevronRect.right >= sel.right - 40,
-      mm.chevronRect
-        ? `chevron right=${Math.round(mm.chevronRect.right)} sel.right=${Math.round(sel.right)}`
+      !!chevron && chevron.right >= sel.right - 28,
+      chevron
+        ? `chevron right=${Math.round(chevron.right)} sel.right=${Math.round(sel.right)}`
         : '未找到箭头',
     );
   }
@@ -643,16 +665,22 @@ async function runDesktop(browser) {
       continue;
     }
     const name = mm.nameRect;
-    const badge = mm.badgeRect;
+    const sel = mm.selRect;
+    const chevron = mm.chevronRect;
     check(
-      `⑤ 桌面 ${m.label} 仍是「左名称 + 右胶囊」并排`,
-      badge.x >= name.right - 4 && badge.bottom >= name.top,
-      `name.right=${Math.round(name.right)} badge.x=${Math.round(badge.x)}`,
+      `⑤ 桌面 ${m.label} 仍是「左名称 + 右箭头」并排`,
+      !!chevron && chevron.x >= name.right - 4 && chevron.bottom >= name.top,
+      `name.right=${Math.round(name.right)} chevron.x=${chevron ? Math.round(chevron.x) : 'n/a'}`,
     );
     check(
       `⑤ 桌面 ${m.label} 模型名零省略号`,
       !(await isTruncated(page.locator('#apx-model-selector-value').first())),
       mm.text,
+    );
+    check(
+      `⑤ 桌面 ${m.label} 箭头贴在触发框最右`,
+      !!chevron && chevron.right >= sel.right - 28,
+      chevron ? `chevron.right=${Math.round(chevron.right)} sel.right=${Math.round(sel.right)}` : '未找到箭头',
     );
   }
   check('无 JS 运行时错误', errors.length === 0, errors.slice(0, 2).join(' | '));

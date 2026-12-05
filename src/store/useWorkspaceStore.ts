@@ -59,6 +59,33 @@ interface WorkspaceState {
    */
   exportCodeTick: number;
   requestExportCode: () => void;
+
+  /**
+   * 「打开完整模型市场」弹窗的打开信号。
+   *
+   * 触发方在 `PlaygroundCard` 的模型菜单底部（「浏览全部模型市场」），
+   * 接收方是 `App.tsx` 里的懒加载 `ModelMarketModal` —— 兄弟组件，
+   * 所以同样用自增计数。
+   */
+  modelMarketTick: number;
+  requestModelMarket: () => void;
+
+  /**
+   * 当前打开的浮层（弹出菜单）标识 —— **全局唯一**。
+   *
+   * 为什么放在 store 而不是各组件自己的 useState：
+   * 侧栏设置菜单、顶栏「⋯」、输入舱的「+」与模型菜单**互相排斥**
+   * （Gemini / Material 的行为：开一个就关掉另一个）。
+   * 各组件各管各的 state ⇒ 必然出现"两个菜单同时开着、叠在一起"。
+   * ⇒ 用一个全局 `openPopover` 表达"此刻只有这一个浮层开着"，
+   *    组件渲染时判断 `openPopover === '我的名字'`。
+   *
+   * 取值：`'sidebar-settings' | 'topbar-more' | 'composer-tools' | 'composer-model'`
+   */
+  openPopover: string | null;
+  setOpenPopover: (id: string | null) => void;
+  /** 切换：同一个 id 再点一次 ⇒ 关闭 */
+  togglePopover: (id: string) => void;
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -70,4 +97,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   exportCodeTick: 0,
   requestExportCode: () => set({ exportCodeTick: get().exportCodeTick + 1 }),
+
+  modelMarketTick: 0,
+  requestModelMarket: () => set({ modelMarketTick: get().modelMarketTick + 1 }),
+
+  openPopover: null,
+  setOpenPopover: (id) => set({ openPopover: id }),
+  togglePopover: (id) => set({ openPopover: get().openPopover === id ? null : id }),
 }));
