@@ -131,6 +131,17 @@ const installMockWallet = async (context, address, wallet) => {
   }, [address]);
 };
 
+/**
+ * P28.3：买家顶栏右侧**严格只留两个元素**（钱包胶囊 + 「⋯」），
+ *    「切换至业主·创作者后台」收进了「⋯」菜单 ⇒ 必须先展开。
+ */
+async function openTopMore(page) {
+  const more = page.locator('[data-testid="ws-topbar-more"]').first();
+  await more.waitFor({ state: 'visible', timeout: 30000 });
+  await more.click({ timeout: 20000 });
+  await page.waitForSelector('[data-testid="ws-topbar-more-panel"]', { timeout: 20000 });
+}
+
 async function main() {
   const wallet = Wallet.createRandom(); // 运行时随机生成，仓库里不留任何私钥
   const address = wallet.address;
@@ -408,6 +419,7 @@ async function main() {
     await walletClose.first().click({ timeout: 20000 });
     await page.waitForTimeout(800);
   }
+  await openTopMore(page);
   await page.locator('[data-testid="switch-role"]').first().click({ timeout: 20000 });
   await page
     .waitForSelector('[data-testid="host-tab-NODES"]', { timeout: TIMEOUT })
@@ -472,6 +484,7 @@ async function main() {
     await page.waitForSelector('[data-testid="open-wallet-modal"]', { timeout: TIMEOUT });
     // ⚠️ 阶段二十八：刷新后回到买家工作台 —— 业主端点只在后台里被拉取，
     //    所以要再切一次后台，401（会话失效）才会真的打到收益端点。
+    await openTopMore(page);
     await page.locator('[data-testid="switch-role"]').first().click({ timeout: 20000 });
     await page
       .waitForSelector('[data-testid="host-tab-NODES"]', { timeout: TIMEOUT })

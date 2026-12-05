@@ -13,6 +13,7 @@ import { Surface, StatusDot } from '../components/ui';
 import AnalyticsCard from '../components/AnalyticsCard';
 import VoucherRedeemCard from '../components/VoucherRedeemCard';
 import { claimTrialFaucet, describeFaucetError } from '../api/cloudClient';
+import { IconCheck, IconClose } from '../components/Icons';
 
 /**
  * 阶段二十八 P1 · 「余额与充值码」弹窗
@@ -76,7 +77,7 @@ const BalanceModal: React.FC<BalanceModalProps> = ({ visible, onClose }) => {
               activeOpacity={0.75}
               testID="ws-balance-close"
             >
-              <Text style={styles.closeText}>✕</Text>
+              <IconClose size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
@@ -110,9 +111,12 @@ const BalanceModal: React.FC<BalanceModalProps> = ({ visible, onClose }) => {
               {apiKey && (balanceUsd <= 0 || faucetOk) ? (
                 <View style={styles.faucetBox} testID="balance-faucet-box">
                   {faucetOk ? (
-                    <Text style={styles.faucetOkText} testID="balance-faucet-ok">
-                      ✓ {faucetMsg}
-                    </Text>
+                    <View style={styles.faucetOkRow}>
+                      <IconCheck size={14} color={colors.accentInk} />
+                      <Text style={styles.faucetOkText} testID="balance-faucet-ok">
+                        {faucetMsg}
+                      </Text>
+                    </View>
                   ) : (
                     <TouchableOpacity
                       style={[styles.faucetBtn, faucetBusy && styles.btnDisabled]}
@@ -245,6 +249,7 @@ const styles = StyleSheet.create({
   },
   faucetBtnText: { color: colors.accentInk, fontSize: fontSize.xs, fontWeight: '800' },
   faucetOkText: { color: colors.accentInk, fontSize: fontSize.xs, fontWeight: '700' },
+  faucetOkRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   faucetErrText: { color: colors.dangerInk, fontSize: fontSize.xs },
   btnDisabled: { opacity: 0.5 },
 

@@ -112,7 +112,8 @@ async function shoot(dist, tag) {
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(obj) });
   });
   await page.goto(base, { waitUntil: 'commit', timeout: 90000 });
-  await page.waitForSelector('text=APIPaw Pocket', { timeout: 90000 });
+  // P28.2：品牌标题由「APIPaw Pocket」精简为「APIPaw」⇒ 就绪信号改用稳定的 testid
+  await page.waitForSelector('[data-testid="playground-card"]', { timeout: 90000 });
   await sleep(3000);
 
   /** 抓全量 DOM 几何快照 —— 比像素更能定位「哪里变了」 */

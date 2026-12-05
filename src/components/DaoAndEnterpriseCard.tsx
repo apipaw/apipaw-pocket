@@ -251,7 +251,7 @@ const DaoAndEnterpriseCard: React.FC<Props> = ({ owner = false }) => {
           <ActivityIndicator color={colors.accent} />
         </View>
       ) : error ? (
-        <Text style={styles.error} testID="dao-error">⚠️ {error}</Text>
+        <Text style={styles.error} testID="dao-error">{error}</Text>
       ) : (
         <>
           {/* ---- ① 清单哈希锁（公开）---- */}

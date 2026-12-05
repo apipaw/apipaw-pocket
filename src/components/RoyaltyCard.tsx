@@ -218,7 +218,7 @@ const RoyaltyCard: React.FC = () => {
     try {
       const res = await withdrawCreatorRoyalty(amount, 'CreatorEx 一键提现');
       setWithdrawDone(
-        `✓ 提现申请已提交 · ${res.withdrawal.amount_paw.toFixed(2)} PAW ($${
+        `申请已提交 · ${res.withdrawal.amount_paw.toFixed(2)} PAW ($${
           res.withdrawal.amount_usd
         }) · 状态 ${res.withdrawal.status}`,
       );
@@ -256,7 +256,7 @@ const RoyaltyCard: React.FC = () => {
         reasonInput.trim(),
       );
       setRequestDone(
-        `✓ 申请已提交 · ${res.request.model_id} · 期望 ${(res.request.requested_rate * 100).toFixed(1)}%`,
+        `申请已提交 · ${res.request.model_id} · 期望 ${(res.request.requested_rate * 100).toFixed(1)}%`,
       );
       setRateInput('');
       setReasonInput('');
@@ -314,7 +314,7 @@ const RoyaltyCard: React.FC = () => {
                 {(totals?.total_tokens ?? 0).toLocaleString()}
               </Text>
               <Text style={styles.metricSub}>
-                ↑{(totals?.completion_tokens ?? 0).toLocaleString()} 输出
+                {(totals?.completion_tokens ?? 0).toLocaleString()} 输出
               </Text>
             </View>
           </View>

@@ -176,6 +176,12 @@ async function main() {
   await page.waitForSelector('[data-testid="playground-card"]', { timeout: 60000 });
   await sleep(2500);
 
+  // P28.2：采样参数收进「+」工具菜单（向上弹出）⇒ 必须先开菜单才拿得到开关。
+  const tools = page.locator('[data-testid="playground-tools-toggle"]');
+  check(await tools.count() > 0, '「+」工具菜单入口存在');
+  await tools.click();
+  await sleep(500);
+
   const toggle = page.locator('[data-testid="playground-params-toggle"]');
   check(await toggle.count() > 0, '参数面板开关存在');
 

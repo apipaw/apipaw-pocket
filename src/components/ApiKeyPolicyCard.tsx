@@ -18,6 +18,7 @@ import {
 import { usePawStore } from '../store/usePawStore';
 import { colors, fontSize, monoFont, radius, spacing } from '../theme';
 import QrCodeSvg from './QrCodeSvg';
+import { IconAlert, IconCheck } from './Icons';
 
 /**
  * 买家密钥**四重安全锁**面板（阶段十七 P0）。
@@ -263,14 +264,20 @@ const ApiKeyPolicyCard: React.FC = () => {
             </TouchableOpacity>
 
             {error !== null && (
-              <Text style={styles.errorText} testID="apikey-policy-error">
-                ⚠️ {error}
-              </Text>
+              <View style={styles.noticeRow}>
+                <IconAlert size={14} color={colors.dangerInk} />
+                <Text style={styles.errorText} testID="apikey-policy-error">
+                  {error}
+                </Text>
+              </View>
             )}
             {notice !== null && (
-              <Text style={styles.noticeText} testID="apikey-policy-notice">
-                ✓ {notice}
-              </Text>
+              <View style={styles.noticeRow}>
+                <IconCheck size={14} color={colors.accentInk} />
+                <Text style={styles.noticeText} testID="apikey-policy-notice">
+                  {notice}
+                </Text>
+              </View>
             )}
           </>
         )
@@ -295,7 +302,7 @@ const ApiKeyPolicyCard: React.FC = () => {
             </Text>
             <QrCodeSvg value={qrPayload} size={240} />
             <Text style={styles.qrWarn} testID="apikey-policy-qr-warn">
-              ⚠️ 二维码内含**明文密钥**，请勿截图分享；导入完成后建议「一键冻结」旧设备。
+              二维码内含**明文密钥**，请勿截图分享；导入完成后建议「一键冻结」旧设备。
             </Text>
             <Text style={styles.qrPayload} numberOfLines={2} selectable testID="apikey-policy-qr-payload">
               {qrPayload}
@@ -395,7 +402,8 @@ const styles = StyleSheet.create({
   },
 
   errorText: { color: colors.danger, fontSize: fontSize.sm, fontWeight: '700', marginTop: spacing.md },
-  noticeText: { color: colors.accent, fontSize: fontSize.sm, fontWeight: '700', marginTop: spacing.md },
+  noticeText: { color: colors.accent, fontSize: fontSize.sm, fontWeight: '700', marginTop: spacing.md, flexShrink: 1 },
+  noticeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
 
   modalBackdrop: {
     flex: 1,

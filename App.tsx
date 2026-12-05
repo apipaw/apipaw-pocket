@@ -20,8 +20,10 @@ import {
 import PlaygroundCard from './src/components/PlaygroundCard';
 import LazyMount from './src/components/LazyMount';
 import { StatusDot, Toast } from './src/components/ui';
+import { IconMenu, IconMoreVert } from './src/components/Icons';
 import Sidebar from './src/workspace/Sidebar';
 import { colors, fontSize, radius, spacing } from './src/theme';
+import { usePopoverDismiss } from './src/hooks/usePopoverDismiss';
 import { injectWebTheme } from './src/ui/webTheme';
 
 /**
@@ -34,7 +36,7 @@ import { injectWebTheme } from './src/ui/webTheme';
  *   │  #apx-ws  (100vh · overflow:hidden · 零外层滚动条)      │
  *   │   ├ #apx-ws-sidebar   264px 固定（可折叠）/ 移动端抽屉 │
  *   │   └ #apx-ws-main      flex:1                            │
- *   │     ├ #apx-ws-topbar  52px 极简顶栏                    │
+ *   │     ├ #apx-ws-topbar  56px 极简顶栏                    │
  *   │     └ 内容区：买家 = PlaygroundCard / 业主 = OwnerConsole│
  *   └──────────────────────────────────────────────────────┘
  *
@@ -49,6 +51,14 @@ import { injectWebTheme } from './src/ui/webTheme';
  *   · `pocket.apipaw.com`（及本地 localhost）→ 买家对话台；
  *   · 两边都能一键互切，**不刷新、不跳域名**。
  *   判定逻辑见 `src/store/useWorkspaceStore.ts` 的 `resolveInitialWorkspaceView`。
+ *
+ * 阶段二十八补丁 P28.2 · 顶栏极简
+ * ------------------------------
+ *   右侧**严格只留两个元素**：
+ *     ① 钱包胶囊（未连接 = 「连接钱包」软 pill；已连接 = 地址 pill）；
+ *     ② 一枚 `IconMoreVert`（⋮）下拉，收纳全部低频入口
+ *        （导出 API 代码 / 设置 API 密钥 / 切换后台 / 业主口令 / 开发者面板）。
+ *   ⇒ 旧版直接摊在顶栏的「设置密钥 / 切换业主 / 口令解锁」三枚按钮**全部下沉**。
  *
  * CSP 纪律
  * --------
@@ -73,8 +83,8 @@ const LazyPasskeyModal = lazy(() => import('./src/workspace/PasskeyModal'));
 const SIDEBAR_WIDTH = 264;
 /** 抽屉 / 侧栏的折叠断点：窄于此宽度即进入「抽屉模式」*/
 const NARROW_BREAKPOINT = 1024;
-/** 顶栏高度 */
-const TOPBAR_HEIGHT = 52;
+/** 顶栏高度（P28.2：52 → 56）*/
+const TOPBAR_HEIGHT = 56;
 
 export default function App() {
   const { width } = useWindowDimensions();
@@ -96,6 +106,10 @@ export default function App() {
   const view = useWorkspaceStore((s) => s.view);
   const setView = useWorkspaceStore((s) => s.setView);
   const requestExportCode = useWorkspaceStore((s) => s.requestExportCode);
+  const modelMarketTick = useWorkspaceStore((s) => s.modelMarketTick);
+  const openPopover = useWorkspaceStore((s) => s.openPopover);
+  const togglePopover = useWorkspaceStore((s) => s.togglePopover);
+  const setOpenPopover = useWorkspaceStore((s) => s.setOpenPopover);
 
   // ---- 多会话 ----
   const sessions = useChatStore((s) => s.sessions);
@@ -107,7 +121,6 @@ export default function App() {
   // ---- 局部 UI 状态 ----
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [topMoreOpen, setTopMoreOpen] = useState(false);
   const [keyModalVisible, setKeyModalVisible] = useState(false);
   const [walletModalVisible, setWalletModalVisible] = useState(false);
   const [passkeyModalVisible, setPasskeyModalVisible] = useState(false);
@@ -118,6 +131,12 @@ export default function App() {
   const [network, setNetwork] = useState<NetworkHealth | null>(null);
 
   const maskedKey = apiKey ? `${apiKey.substring(0, 6)}••••${apiKey.slice(-4)}` : '未配置';
+
+  // ----------------- 浮层（P28.2：全局互斥 + 外部点击 / Esc 关闭）-----------------
+
+  const moreOpen = openPopover === 'topbar-more';
+  const closeMore = useCallback(() => setOpenPopover(null), [setOpenPopover]);
+  usePopoverDismiss(moreOpen, closeMore);
 
   // ----------------- 数据加载 -----------------
 
@@ -181,21 +200,23 @@ export default function App() {
     };
   }, [sessionToken, setCreatorIdentity]);
 
+  // 输入舱的「浏览全部模型市场」⇒ 打开懒加载的完整市场弹窗
+  useEffect(() => {
+    if (!modelMarketTick) return;
+    setModelsModalVisible(true);
+  }, [modelMarketTick]);
+
   // ----------------- 视图切换 -----------------
 
   const switchView = useCallback(
     (next: 'buyer' | 'owner') => {
       setView(next);
       setRoleMode(next === 'owner' ? 'HOST' : 'BUYER');
-      setTopMoreOpen(false);
+      setOpenPopover(null);
       setDrawerOpen(false);
     },
-    [setView, setRoleMode],
+    [setView, setRoleMode, setOpenPopover],
   );
-
-  const toggleView = useCallback(() => {
-    switchView(view === 'owner' ? 'buyer' : 'owner');
-  }, [view, switchView]);
 
   const handleNewChat = useCallback(() => {
     createSession();
@@ -244,10 +265,11 @@ export default function App() {
 
   // ----------------- 派生数据 -----------------
 
-  const depinText = useMemo(() => {
-    const online = network?.online_nodes ?? 0;
-    return `DePIN · ${online} 节点在线`;
-  }, [network]);
+  const onlineNodes = network?.online_nodes ?? 0;
+  const depinText = useMemo(
+    () => (onlineNodes > 0 ? `${onlineNodes} 节点在线` : '演示模式'),
+    [onlineNodes],
+  );
 
   const isOwner = view === 'owner';
 
@@ -268,7 +290,9 @@ export default function App() {
       onOpenBalance={() => setBalanceModalVisible(true)}
       onOpenNetwork={() => setNetworkDrawerVisible(true)}
       onOpenDeveloper={() => setDeveloperDrawerVisible(true)}
+      onOpenPasskey={() => setPasskeyModalVisible(true)}
       onSwitchToOwner={() => switchView('owner')}
+      ownerUnlocked={sessionRole === 'OWNER'}
       balanceUsd={balanceUsd}
       maskedKey={maskedKey}
       hasKey={!!apiKey}
@@ -301,28 +325,20 @@ export default function App() {
 
         {/* ---- 主区域 ---- */}
         <View style={styles.main} id="apx-ws-main">
-          {/* ---------- 极简顶栏（52px）---------- */}
+          {/* ---------- 极简顶栏（56px）---------- */}
           <View style={styles.topbar} id="apx-ws-topbar">
             <View style={styles.topbarLeft}>
+              {/* 移动端唯一的抽屉入口（桌面收起态的展开入口在侧栏轨道顶部，不重复出现）*/}
               {narrow ? (
                 <TouchableOpacity
-                  style={styles.iconBtn}
+                  style={[styles.iconBtn, narrow && styles.iconBtnMobile]}
                   onPress={() => setDrawerOpen(true)}
                   activeOpacity={0.75}
                   testID="ws-hamburger"
                   accessibilityLabel="打开侧边栏"
+                  id="apx-iconbtn-menu"
                 >
-                  <Text style={styles.iconBtnText}>☰</Text>
-                </TouchableOpacity>
-              ) : sidebarCollapsed ? (
-                <TouchableOpacity
-                  style={styles.iconBtn}
-                  onPress={() => setSidebarCollapsed(false)}
-                  activeOpacity={0.75}
-                  testID="ws-sidebar-expand"
-                  accessibilityLabel="展开侧边栏"
-                >
-                  <Text style={styles.iconBtnText}>☰</Text>
+                  <IconMenu size={20} color={colors.textSecondary} />
                 </TouchableOpacity>
               ) : null}
 
@@ -332,166 +348,59 @@ export default function App() {
                 onPress={() => setNetworkDrawerVisible(true)}
                 activeOpacity={0.8}
                 testID="ws-depin-status"
+                accessibilityLabel="全网节点与分账公示"
               >
                 <StatusDot
-                  variant={network && network.online_nodes > 0 ? 'live' : 'static'}
-                  color={network && network.online_nodes > 0 ? colors.accent : colors.warn}
+                  variant={onlineNodes > 0 ? 'live' : 'static'}
+                  color={onlineNodes > 0 ? colors.accent : colors.warn}
                   size={7}
                 />
                 <Text style={styles.depinText}>{depinText}</Text>
               </TouchableOpacity>
             </View>
 
-            <View style={styles.topbarRight}>
-              {/* 导出 OpenAI API 代码（懒加载弹窗在 PlaygroundCard 内）*/}
-              {!isOwner ? (
-                <TouchableOpacity
-                  style={styles.iconBtn}
-                  onPress={() => requestExportCode()}
-                  activeOpacity={0.75}
-                  testID="playground-export-open"
-                  accessibilityLabel="导出 OpenAI API 代码"
-                >
-                  <Text style={styles.iconBtnText}>⇩</Text>
-                </TouchableOpacity>
-              ) : null}
-
-              {/* 宽屏直接摊开这几个入口；窄屏收进「⋯」菜单（testID 保持不变）*/}
-              {!narrow ? (
-                <>
-                  <TouchableOpacity
-                    style={styles.chipBtn}
-                    onPress={() => setKeyModalVisible(true)}
-                    activeOpacity={0.8}
-                    testID="open-key-modal"
-                    id="apx-glow-key"
-                  >
-                    <StatusDot
-                      variant={apiKey ? 'live' : 'alert'}
-                      color={apiKey ? colors.accent : colors.danger}
-                      size={7}
-                    />
-                    <Text style={styles.chipBtnText}>{apiKey ? '设置密钥' : '未设置密钥'}</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.chipBtn}
-                    onPress={toggleView}
-                    activeOpacity={0.8}
-                    testID="switch-role"
-                    id="apx-glow-role"
-                  >
-                    <Text style={styles.chipBtnText}>
-                      {isOwner ? '切换至买家对话台' : '切换至业主/创作者后台'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.chipBtn}
-                    onPress={() => setPasskeyModalVisible(true)}
-                    activeOpacity={0.8}
-                    testID="open-passkey-modal"
-                    id="apx-glow-passkey"
-                  >
-                    <StatusDot
-                      variant={sessionRole === 'OWNER' ? 'live' : 'static'}
-                      color={sessionRole === 'OWNER' ? colors.accent : colors.warn}
-                      size={7}
-                    />
-                    <Text style={styles.chipBtnText}>
-                      {sessionRole === 'OWNER' ? '已解锁业主' : '口令解锁'}
-                    </Text>
-                  </TouchableOpacity>
-                </>
-              ) : null}
-
-              {/* 钱包会话 */}
+            {/* 右侧严格只留两个元素：钱包胶囊 + 「⋯」 */}
+            <View style={styles.topbarRight} id="apx-ws-topbar-right">
               <TouchableOpacity
-                style={styles.chipBtn}
+                style={styles.walletBtn}
                 onPress={() => setWalletModalVisible(true)}
                 activeOpacity={0.8}
                 testID="open-wallet-modal"
                 id="apx-glow-wallet"
+                accessibilityLabel="连接钱包"
               >
                 <StatusDot
                   variant={sessionToken ? 'live' : 'static'}
                   color={sessionToken ? colors.accent : colors.cyan}
                   size={7}
                 />
-                <Text style={styles.chipBtnText} testID="wallet-chip" numberOfLines={1}>
+                <Text style={styles.walletText} testID="wallet-chip" numberOfLines={1}>
                   {sessionToken
                     ? `${sessionWallet.slice(0, 6)}…${sessionWallet.slice(-4)}`
                     : '连接钱包'}
                 </Text>
               </TouchableOpacity>
 
-              {/* 「⋯」更多 */}
               <TouchableOpacity
-                style={styles.iconBtn}
-                onPress={() => setTopMoreOpen((v) => !v)}
+                style={[styles.iconBtn, narrow && styles.iconBtnMobile]}
+                onPress={() => togglePopover('topbar-more')}
                 activeOpacity={0.75}
                 testID="ws-topbar-more"
                 accessibilityLabel="更多"
+                id="apx-iconbtn-more"
               >
-                <Text style={styles.iconBtnText}>⋯</Text>
+                <IconMoreVert size={20} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            {/* 顶栏「⋯」菜单 */}
-            {topMoreOpen ? (
-              <View style={styles.topMoreMenu} testID="ws-topbar-more-panel">
-                {narrow ? (
-                  <>
-                    <TouchableOpacity
-                      style={styles.topMoreItem}
-                      onPress={() => {
-                        setTopMoreOpen(false);
-                        setKeyModalVisible(true);
-                      }}
-                      activeOpacity={0.75}
-                      testID="open-key-modal"
-                    >
-                      <Text style={styles.topMoreItemText}>设置 API 密钥</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.topMoreItem}
-                      onPress={() => {
-                        setTopMoreOpen(false);
-                        setPasskeyModalVisible(true);
-                      }}
-                      activeOpacity={0.75}
-                      testID="open-passkey-modal"
-                    >
-                      <Text style={styles.topMoreItemText}>业主管理口令解锁</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.topMoreItem}
-                      onPress={() => switchView(isOwner ? 'buyer' : 'owner')}
-                      activeOpacity={0.75}
-                      testID="switch-role"
-                    >
-                      <Text style={styles.topMoreItemText}>
-                        {isOwner ? '切换至买家对话台' : '切换至业主/创作者后台'}
-                      </Text>
-                    </TouchableOpacity>
-                  </>
-                ) : null}
-                <TouchableOpacity
-                  style={styles.topMoreItem}
-                  onPress={() => {
-                    setTopMoreOpen(false);
-                    setDeveloperDrawerVisible(true);
-                  }}
-                  activeOpacity={0.75}
-                  testID="ws-open-developer"
-                >
-                  <Text style={styles.topMoreItemText}>开发者面板（用量 / 账本 / 风控）</Text>
-                </TouchableOpacity>
+            {/* 顶栏「⋯」菜单（低频入口全在这里） */}
+            {moreOpen ? (
+              <View style={styles.topMoreMenu} id="apx-popover-topbar-more" testID="ws-topbar-more-panel">
                 {!isOwner ? (
                   <TouchableOpacity
                     style={styles.topMoreItem}
                     onPress={() => {
-                      setTopMoreOpen(false);
+                      closeMore();
                       requestExportCode();
                     }}
                     activeOpacity={0.75}
@@ -500,6 +409,51 @@ export default function App() {
                     <Text style={styles.topMoreItemText}>导出 OpenAI API 代码</Text>
                   </TouchableOpacity>
                 ) : null}
+                <TouchableOpacity
+                  style={styles.topMoreItem}
+                  onPress={() => {
+                    closeMore();
+                    setKeyModalVisible(true);
+                  }}
+                  activeOpacity={0.75}
+                  testID="open-key-modal"
+                >
+                  <Text style={styles.topMoreItemText}>设置 API 密钥</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.topMoreItem}
+                  onPress={() => switchView(isOwner ? 'buyer' : 'owner')}
+                  activeOpacity={0.75}
+                  testID="switch-role"
+                >
+                  <Text style={styles.topMoreItemText}>
+                    {isOwner ? '切换至买家对话台' : '切换至业主·创作者后台'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.topMoreItem}
+                  onPress={() => {
+                    closeMore();
+                    setPasskeyModalVisible(true);
+                  }}
+                  activeOpacity={0.75}
+                  testID="open-passkey-modal"
+                >
+                  <Text style={styles.topMoreItemText}>
+                    {sessionRole === 'OWNER' ? '退出业主口令' : '业主口令解锁'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.topMoreItem}
+                  onPress={() => {
+                    closeMore();
+                    setDeveloperDrawerVisible(true);
+                  }}
+                  activeOpacity={0.75}
+                  testID="ws-open-developer"
+                >
+                  <Text style={styles.topMoreItemText}>开发者面板（用量 / 账本 / 风控）</Text>
+                </TouchableOpacity>
               </View>
             ) : null}
           </View>
@@ -627,14 +581,16 @@ const styles = StyleSheet.create({
   topbarLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
   topbarRight: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
 
+  /** 36×36 圆形命中区 */
   iconBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconBtnText: { color: colors.textSecondary, fontSize: fontSize.lg, fontWeight: '700' },
+  /** 移动端触控命中区放大到 40×40（手指比鼠标粗） */
+  iconBtnMobile: { width: 40, height: 40 },
 
   depinCapsule: {
     flexDirection: 'row',
@@ -650,7 +606,8 @@ const styles = StyleSheet.create({
   },
   depinText: { color: colors.textSecondary, fontSize: fontSize.xs, fontWeight: '700' },
 
-  chipBtn: {
+  /** 钱包胶囊（顶栏唯一的"主按钮"） */
+  walletBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -662,17 +619,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cardAlt,
     maxWidth: 210,
   },
-  chipBtnText: { color: colors.textSecondary, fontSize: fontSize.xs, fontWeight: '700' },
+  walletText: { color: colors.textSecondary, fontSize: fontSize.xs, fontWeight: '700' },
 
   topMoreMenu: {
     position: 'absolute',
     top: TOPBAR_HEIGHT - 4,
     right: spacing.md,
     minWidth: 240,
-    backgroundColor: colors.cardSolid,
+    backgroundColor: colors.menuBg,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.capsuleBorder,
     paddingVertical: 4,
     gap: 2,
     zIndex: 80,

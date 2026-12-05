@@ -556,24 +556,31 @@ async function ensureBalance(apiKey, targetUsd) {
 
     // ⚠️ 阶段二十八补丁 P28.1：黄金记忆开关改为 **opt-in（默认关闭）**
     //    ⇒ 徽标断言前必须**显式开启**开关，否则后端按契约不注入。
+    // P28.2：黄金记忆开关收进「+」工具菜单 ⇒ 先开菜单
+    const toolsBtn = page.locator('[data-testid="playground-tools-toggle"]').first();
+    if ((await toolsBtn.count()) > 0) {
+      await clickSafe(toolsBtn, '④b-0 打开「+」工具菜单');
+      await sleep(700);
+    }
     const gbToggle = page.locator('[data-testid="playground-golden-boost-toggle"]').first();
     const gbShown = (await gbToggle.count()) > 0;
     check(gbShown, '④b-1 黄金记忆开关已渲染', gbShown ? '已渲染' : '未找到');
     if (gbShown) {
+      // P28.2：状态改读 `data-on`（不再用 Unicode「✓」）
       const state0 = (await page
         .locator('[data-testid="playground-golden-boost-state"]')
         .first()
-        .innerText()
+        .getAttribute('data-on')
         .catch(() => '')) || '';
-      check(!state0.includes('✓'), '④b-2 开关默认**关闭**（P28.1 opt-in）', `state="${state0.trim()}"`);
+      check(state0 !== '1', '④b-2 开关默认**关闭**（P28.1 opt-in）', `data-on="${state0.trim()}"`);
       await clickSafe(gbToggle, '④b-3 点击开启黄金记忆');
       await sleep(800);
       const state1 = (await page
         .locator('[data-testid="playground-golden-boost-state"]')
         .first()
-        .innerText()
+        .getAttribute('data-on')
         .catch(() => '')) || '';
-      check(state1.includes('✓'), '④b-4 点击后开关开启（✓ 标记出现）', `state="${state1.trim()}"`);
+      check(state1 === '1', '④b-4 点击后开关开启（data-on=1）', `data-on="${state1.trim()}"`);
     }
 
     const answered = await sendChat(page, CURATED_PROMPT);

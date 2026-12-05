@@ -181,6 +181,18 @@ async function mockCloud(page, mode) {
   return seen;
 }
 
+/**
+ * P28.3：买家顶栏右侧**严格只留两个元素**（钱包胶囊 + 「⋯」），
+ *    「设置 API 密钥 / 切换至业主后台 / 业主口令」等低频入口全收进「⋯」菜单。
+ *    ⇒ 想点顶栏里的这些入口，必须先展开「⋯」。
+ */
+async function openTopMore(page) {
+  const more = page.locator('[data-testid="ws-topbar-more"]').first();
+  await more.waitFor({ state: 'visible', timeout: 30000 });
+  await more.click({ timeout: 20000 });
+  await page.waitForSelector('[data-testid="ws-topbar-more-panel"]', { timeout: 20000 });
+}
+
 async function main() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) {
     console.error(`未找到构建产物: ${path.join(DIST, 'index.html')} —— 请先 npx expo export -p web`);
@@ -213,6 +225,7 @@ async function main() {
    *    这里显式点顶栏入口进签发台，业务断言一条不减。
    */
   await page.waitForSelector('#apx-ws', { timeout: 60000 });
+  await openTopMore(page);
   await page.locator('[data-testid="open-key-modal"]').first().click({ timeout: 20000 });
   await page.waitForSelector('[data-testid="key-issue-panel"]', { timeout: 60000 });
   check(true, '签发台面板渲染');
@@ -274,6 +287,7 @@ async function main() {
   await mockCloud(page2, '429');
   await page2.goto(baseUrl, { waitUntil: 'commit', timeout: 60000 });
   await page2.waitForSelector('#apx-ws', { timeout: 60000 });
+  await openTopMore(page2);
   await page2.locator('[data-testid="open-key-modal"]').first().click({ timeout: 20000 });
   await page2.waitForSelector('[data-testid="issue-key-btn"]', { timeout: 60000 });
   await page2.locator('[data-testid="issue-key-btn"]').click({ timeout: 20000 });

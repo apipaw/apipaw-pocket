@@ -237,6 +237,9 @@ async function main() {
 
   // ---------------------------------------------------------------
   console.log('\n[2] 账单区二元占比环（基础算力费 vs 版税池）');
+  // P28：分析卡已收进「余额与充值码」弹窗 ⇒ 先把它打开
+  await page.locator('[data-testid="ws-nav-balance"]').first().click();
+  await sleep(1200);
   const ring = page.locator('[data-testid="analytics-split-ring"]');
   check((await ring.count()) > 0, '占比环已渲染');
   const baseText = await page.locator('[data-testid="analytics-split-base"]').innerText().catch(() => '');
@@ -264,7 +267,13 @@ async function main() {
 
   // ---------------------------------------------------------------
   console.log('\n[3] 代码导出 · 状态化');
+  // 关掉余额弹窗（它会盖住输入舱）
+  await page.locator('[data-testid="ws-balance-close"]').first().click();
+  await sleep(600);
   // 先改参数：System Prompt + 流式开关
+  // P28.2：参数与导出入口都收进「+」工具菜单 ⇒ 先开菜单。
+  await page.locator('[data-testid="playground-tools-toggle"]').click();
+  await sleep(500);
   await page.locator('[data-testid="playground-params-toggle"]').click();
   await sleep(600);
   const sysInput = page.locator('[data-testid="pg-system-input"]');
@@ -322,6 +331,9 @@ async function main() {
   console.log('\n[5] 关掉流式开关 → 导出代码同步变成非流式');
   // 先关掉导出 Modal（它是全屏浮层，不关掉会挡住下面的参数面板）
   await page.locator('[data-testid="playground-export-close"]').click();
+  await sleep(500);
+  // 点「导出」会顺带收起「+」工具菜单 ⇒ 这里要重新打开一次
+  await page.locator('[data-testid="playground-tools-toggle"]').click();
   await sleep(500);
   const streamToggle = page.locator('[data-testid="pg-stream-toggle"]');
   check((await streamToggle.count()) > 0, '流式开关存在');

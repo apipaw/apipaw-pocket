@@ -539,6 +539,13 @@ const GOLDEN_PROBE = 'APIPaw 场景 B（社区创作者模型）的默认版税�
       .catch(() => false);
     check(inputVisible, '①a 买家视角 Playground 已渲染', inputVisible ? '可见' : '不可见');
 
+    // P28.2：黄金记忆开关收进「+」工具菜单 ⇒ 先开菜单
+    const toolsBtn = page.locator('[data-testid="playground-tools-toggle"]').first();
+    if ((await toolsBtn.count()) > 0) {
+      await clickSafe(toolsBtn, '①b-0 打开「+」工具菜单');
+      await sleep(700);
+    }
+
     const gbToggle = page.locator('[data-testid="playground-golden-boost-toggle"]').first();
     const gbShown = (await gbToggle.count()) > 0;
     check(gbShown, '①b 「✨ 开启黄金记忆增强（Golden Boost）」开关已渲染', gbShown ? '已渲染' : '未找到');
@@ -548,21 +555,23 @@ const GOLDEN_PROBE = 'APIPaw 场景 B（社区创作者模型）的默认版税�
 
       // ⚠️ 阶段二十八补丁 P28.1：黄金记忆改为 **opt-in（默认关闭）**。
       //    关闭态 ⇒ 后端严格不注入（无命中即空，不再兜底塞无关范例）。
+      // ⚠️ 阶段二十八补丁 P28.2：状态不再用 Unicode「✓」标记（统一走 SVG 图标），
+      //    改读 `data-on="1|0"` 属性 —— 机器可判定且跨平台一致。
       const gbStateOf = () =>
         page
           .locator('[data-testid="playground-golden-boost-state"]')
           .first()
-          .innerText()
+          .getAttribute('data-on')
           .catch(() => '') || '';
       const state0 = await gbStateOf();
-      check(!state0.includes('✓'), '①c 开关默认**关闭**（无 ✓ 标记 · P28.1 opt-in）',
-        `state="${state0.trim()}"`);
+      check(state0 !== '1', '①c 开关默认**关闭**（data-on≠1 · P28.1 opt-in）',
+        `data-on="${state0.trim()}"`);
 
-      // 显式开启 ⇒ 状态点亮 ✓（后续注入断言才成立）
+      // 显式开启 ⇒ data-on=1（后续注入断言才成立）
       await clickSafe(gbToggle, '①c-1 点击开启黄金记忆');
       await sleep(800);
       const state1 = await gbStateOf();
-      check(state1.includes('✓'), '①c-2 点击后开关开启（✓ 标记出现）', `state="${state1.trim()}"`);
+      check(state1 === '1', '①c-2 点击后开关开启（data-on=1）', `data-on="${state1.trim()}"`);
     }
 
     // 选一个便宜的模型（默认可能是 deepseek-r1，预扣高）⇒ 回答能稳定渲染

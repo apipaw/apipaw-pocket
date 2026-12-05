@@ -244,7 +244,8 @@ async function main() {
   const appT0 = Date.now();
   let appReady = false;
   for (let attempt = 1; attempt <= 3 && !appReady; attempt++) {
-    appReady = await waitFor('text=APIPaw Pocket', T.app);
+    // P28.2：品牌标题由「APIPaw Pocket」精简为「APIPaw」
+    appReady = await waitFor('text=APIPaw', T.app);
     if (!appReady) {
       console.log(`  ...应用未渲染，第 ${attempt} 次尝试，重载`);
       await page.reload({ waitUntil: 'commit', timeout: T.nav }).catch(() => {});
@@ -255,7 +256,7 @@ async function main() {
 
   // 断言标题与品牌
   const bodyText = await page.innerText('body');
-  check(/APIPaw Pocket/.test(bodyText), '品牌标题渲染', bodyText.includes('APIPaw Pocket') ? '' : '未找到 APIPaw Pocket');
+  check(/APIPaw/.test(bodyText), '品牌标题渲染', bodyText.includes('APIPaw') ? '' : '未找到 APIPaw');
   check(
     !(await page.locator('text=尚未设置 API Key').count()),
     '密钥已生效（无未设置横幅）',

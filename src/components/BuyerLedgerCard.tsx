@@ -116,7 +116,7 @@ const BuyerLedgerCard: React.FC = () => {
           </View>
         ) : error ? (
           <Text style={styles.errorText} testID="buyer-ledger-error">
-            ⚠️ {error}
+            {error}
           </Text>
         ) : rows.length === 0 ? (
           <Text style={styles.hint} testID="buyer-ledger-empty">

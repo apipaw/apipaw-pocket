@@ -12,6 +12,13 @@ import { colors, fontSize, radius, spacing } from '../theme';
 import { usePawStore } from '../store/usePawStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
+  IconAlert,
+  IconCheck,
+  IconChevronDown,
+  IconChevronRight,
+  IconClose,
+} from '../components/Icons';
+import {
   isMoaModel,
   isVirtualModel,
   royaltyRateOf,
@@ -115,7 +122,7 @@ const ModelMarketModal: React.FC<ModelMarketModalProps> = ({ visible, onClose })
               {`$${model.pricing.prompt_per_1k_usd}/1K · $${model.pricing.completion_per_1k_usd}/1K`}
             </Text>
           ) : null}
-          {selected ? <Text style={styles.check}>✓</Text> : null}
+          {selected ? <IconCheck size={16} color={colors.accentInk} /> : null}
         </View>
       </TouchableOpacity>
     );
@@ -133,7 +140,7 @@ const ModelMarketModal: React.FC<ModelMarketModalProps> = ({ visible, onClose })
               activeOpacity={0.75}
               testID="ws-model-market-close"
             >
-              <Text style={styles.closeText}>✕</Text>
+              <IconClose size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
           <Text style={styles.subtitle}>
@@ -141,7 +148,12 @@ const ModelMarketModal: React.FC<ModelMarketModalProps> = ({ visible, onClose })
               ? '正在拉取模型目录…'
               : `在线可推理 ${onlineModels.length} 个${offlineModels.length > 0 ? ` · 离线 ${offlineModels.length} 个` : ''}`}
           </Text>
-          {error ? <Text style={styles.error}>{`⚠️ ${error}`}</Text> : null}
+          {error ? (
+            <View style={styles.errorRow}>
+              <IconAlert size={14} color={colors.dangerInk} />
+              <Text style={styles.error}>{error}</Text>
+            </View>
+          ) : null}
 
           <ScrollView
             style={styles.scroll}
@@ -163,8 +175,13 @@ const ModelMarketModal: React.FC<ModelMarketModalProps> = ({ visible, onClose })
                   activeOpacity={0.75}
                   testID="market-offline-toggle"
                 >
+                  {offlineOpen ? (
+                    <IconChevronDown size={16} color={colors.textMuted} />
+                  ) : (
+                    <IconChevronRight size={16} color={colors.textMuted} />
+                  )}
                   <Text style={styles.groupToggleText}>
-                    {`${offlineOpen ? '▾' : '▸'} 暂未上线 / 离线模型 (${offlineModels.length})`}
+                    {`展开 ${offlineModels.length} 个离线模型`}
                   </Text>
                   <Text style={styles.groupToggleHint}>
                     {offlineOpen ? '点击收起' : '点击展开选择'}
@@ -215,7 +232,8 @@ const styles = StyleSheet.create({
   },
   closeText: { color: colors.textSecondary, fontSize: fontSize.md, fontWeight: '700' },
   subtitle: { color: colors.textSecondary, fontSize: fontSize.sm },
-  error: { color: colors.dangerInk, fontSize: fontSize.sm },
+  error: { color: colors.dangerInk, fontSize: fontSize.sm, flexShrink: 1 },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   scroll: { flexGrow: 0 },
   scrollContent: { gap: spacing.sm, paddingBottom: spacing.md },
   loadingBox: { paddingVertical: spacing.lg, alignItems: 'center', gap: spacing.sm },

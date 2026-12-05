@@ -355,6 +355,17 @@ const OwnerConsole: React.FC<OwnerConsoleProps> = ({ onRefreshSignal }) => {
           </LazyMount>
         </View>
       )}
+
+      {/**
+       * 阶段二十六 P2 · 封闭公测边界声明。
+       *
+       * ⚠️ 阶段二十八把 console.apipaw.com 切成了**纯业主后台**，
+       *    而这条声明原本只挂在买家对话台里 ⇒ console 站上「找不到提示条」。
+       *    合规口径要求**双站都能看到** ⇒ 这里在后台底部补一条同文案声明。
+       */}
+      <Text style={styles.betaNotice} testID="beta-boundary-notice">
+        封闭公测期：单户储值上限 $100 · 不提供商用 SLA 承诺 · 由去中心化算力节点实时生成
+      </Text>
     </ScrollView>
   );
 };
@@ -436,6 +447,14 @@ const styles = StyleSheet.create({
   nodeStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   nodeStatusText: { fontSize: fontSize.xs, fontWeight: '700' },
   eyebrow: { color: colors.textSecondary, fontSize: 12, fontWeight: '700', letterSpacing: 1.2 },
+  /** 阶段二十六 P2 · 封闭公测边界声明（与买家台同文案） */
+  betaNotice: {
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: spacing.lg,
+    textAlign: 'center',
+  },
 });
 
 export default OwnerConsole;

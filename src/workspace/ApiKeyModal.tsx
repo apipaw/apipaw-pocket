@@ -13,6 +13,7 @@ import { CLOUD_BASE_URL } from '../api/cloudClient';
 import { usePawStore } from '../store/usePawStore';
 import KeyIssuePanel from '../components/KeyIssuePanel';
 import { colors, fontSize, monoFont, radius, spacing } from '../theme';
+import { IconCheck, IconClose, IconCopy } from '../components/Icons';
 
 /**
  * 阶段二十八 P1 · 侧边栏第 ② 项：「API 密钥与接入」
@@ -132,7 +133,7 @@ print(client.chat.completions.create(
               activeOpacity={0.75}
               testID="ws-apikey-close"
             >
-              <Text style={styles.closeText}>✕</Text>
+              <IconClose size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
@@ -195,8 +196,13 @@ print(client.chat.completions.create(
                     activeOpacity={0.75}
                     testID={`ws-access-copy-${s.key}`}
                   >
+                    {copiedTag === s.key ? (
+                      <IconCheck size={14} color={colors.accentInk} />
+                    ) : (
+                      <IconCopy size={14} color={colors.textSecondary} />
+                    )}
                     <Text style={styles.snippetCopyText}>
-                      {copiedTag === s.key ? '✓ 已复制' : '📋 复制'}
+                      {copiedTag === s.key ? '已复制' : '复制'}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -288,6 +294,9 @@ const styles = StyleSheet.create({
   },
   snippetLabel: { color: colors.textPrimary, fontSize: fontSize.sm, fontWeight: '800' },
   snippetCopy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
     borderRadius: radius.pill,

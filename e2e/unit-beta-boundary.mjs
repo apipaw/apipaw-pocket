@@ -25,7 +25,12 @@ const APP = path.join(ROOT, 'App.tsx');
  * ⚠️ 闸门**不许因此被削弱**：断言的口径（文案逐字 + testID + 无网络开销）
  *    一条都不少，只是把「在哪个文件里找」放宽到「这两个文件里找」。
  */
-const SOURCES = [APP, path.join(ROOT, 'src', 'components', 'PlaygroundCard.tsx')];
+const SOURCES = [
+  APP,
+  path.join(ROOT, 'src', 'components', 'PlaygroundCard.tsx'),
+  // 阶段二十八 P28.3：console 站切成纯业主后台后，声明在后台底部也挂了一份
+  path.join(ROOT, 'src', 'workspace', 'OwnerConsole.tsx'),
+];
 
 const results = [];
 function check(name, ok, detail = '') {

@@ -530,10 +530,27 @@ async function safeClick(locator, timeout = 8000) {
       await locator.click({ timeout: 3000, force: true });
       return true;
     } catch (e2) {
-      console.log(`    [warn] 点击失败: ${String(e2.message).split('\n')[0]}`);
+      console.log(`    [warn] 点击失败: ${String(e2.message).split('\n').slice(0, 14).join(' | ')}`);
       return false;
     }
   }
+}
+
+/**
+ * 幂等地打开「+」工具菜单（P28.2）。
+ *
+ * ⚠️ 直接点 `playground-tools-toggle` 是**开关**语义 —— 菜单已开着再点一次会把它收起。
+ *    菜单里塞着采样参数 / 黄金记忆 / 导出三件事，收起就找不到它们了。
+ */
+async function ensureToolsMenu(page) {
+  const pop = page.locator('[data-testid="playground-tools-popover"]');
+  if ((await pop.count()) === 0) {
+    await safeClick(page.locator('[data-testid="playground-tools-toggle"]'));
+  }
+  // ⚠️ 必须等布局稳定 —— 浮层刚展开/收起时高度还在变，
+  //    此时点里面的行会被 Playwright 判为「元素不稳定」而一直重试到超时。
+  await sleep(800);
+  return (await pop.count()) > 0;
 }
 
 async function newPage(context) {
@@ -655,6 +672,21 @@ async function desktopSuite(browser, base, vp) {
   );
 
   // ---- ③ 主题切换即时 + 刷新后仍在 ----
+  // P28.3：主题开关收进侧栏底部的「⚙」浮层菜单 ⇒ 先开菜单再点开关
+  const openSettingsMenu = async () => {
+    const st = page.locator('[data-testid="ws-settings-toggle"]');
+    const n = await st.count();
+    for (let i = 0; i < n; i++) {
+      const el = st.nth(i);
+      if (await el.isVisible().catch(() => false)) {
+        await el.click();
+        await sleep(500);
+        return true;
+      }
+    }
+    return false;
+  };
+  check('侧栏底部「⚙」设置菜单入口存在', await openSettingsMenu());
   await safeClick(page.locator('[data-testid="ws-theme-toggle"]'));
   await sleep(400);
   m = await page.evaluate(measure);
@@ -669,6 +701,7 @@ async function desktopSuite(browser, base, vp) {
   await sleep(1200);
   m = await page.evaluate(measure);
   check('刷新后仍为深色（localStorage 持久化）', m.theme === 'dark', `data-theme=${m.theme}`);
+  await openSettingsMenu();
   await safeClick(page.locator('[data-testid="ws-theme-toggle"]'));
   await sleep(400);
   m = await page.evaluate(measure);
@@ -816,6 +849,8 @@ async function desktopSuite(browser, base, vp) {
   }
 
   // ---- ⑦ 采样参数浮层 ----
+  // P28.2：采样参数收进「+」工具菜单 ⇒ 先开菜单
+  await ensureToolsMenu(page);
   await safeClick(page.locator('[data-testid="playground-params-toggle"]'));
   await sleep(600);
   const paramsPanel = page.locator('[data-testid="playground-params-panel"]');
@@ -855,7 +890,7 @@ async function desktopSuite(browser, base, vp) {
       `before=${JSON.stringify(summaryBefore)} after=${JSON.stringify(summaryAfter)}`,
     );
 
-    // 系统提示词输入 ⇒ 摘要出现 system✓（证明改动真的生效）
+    // 系统提示词输入 ⇒ 摘要出现 system（证明改动真的生效）
     const sysInput = page.locator('[data-testid="pg-system-input"]');
     if ((await sysInput.count()) === 1) {
       await sysInput.fill('你是一个严谨的分布式系统导师');
@@ -863,7 +898,7 @@ async function desktopSuite(browser, base, vp) {
       const summarySys = await summaryText();
       check(
         '系统提示词改动即时反映到参数摘要',
-        summarySys.includes('system✓'),
+        /system/.test(summarySys),
         `summary=${JSON.stringify(summarySys)}`,
       );
     }
@@ -872,17 +907,23 @@ async function desktopSuite(browser, base, vp) {
   }
 
   // ---- ⑧ 黄金记忆开关（阶段二十八补丁 P28.1 · **默认关闭 / opt-in**）----
+  // P28.2：开关收进「+」工具菜单 ⇒ 先开菜单
+  await ensureToolsMenu(page);
   const goldenState = page.locator('[data-testid="playground-golden-boost-state"]');
   const goldenToggle = page.locator('[data-testid="playground-golden-boost-toggle"]');
   const goldenBadge = page.locator('[data-testid="playground-golden-boost-badge"]');
   const composerInput = page.locator('#apx-playground-input');
   const sendBtn = page.locator('[data-testid="playground-send"]');
 
-  const g0 = ((await goldenState.textContent()) || '').trim();
+  // P28.2：状态改读 `data-on`（Unicode「✓」已换成 SVG 图标）
+  const goldenOn = async () =>
+    ((await goldenState.first().getAttribute('data-on').catch(() => '')) || '').trim();
+
+  const g0 = await goldenOn();
   check(
-    '黄金记忆默认**关闭**（无 ✓ 标记）',
-    g0 === '',
-    `state=${JSON.stringify(g0)}`,
+    '黄金记忆默认**关闭**（data-on≠1）',
+    g0 !== '1',
+    `data-on=${JSON.stringify(g0)}`,
   );
 
   // 关闭态发一条消息 ⇒ 请求必须**显式**带 golden_boost:false
@@ -903,11 +944,14 @@ async function desktopSuite(browser, base, vp) {
     `badge=${await goldenBadge.count()}`,
   );
 
-  // 打开 ⇒ ✓ 出现 ⇒ 再发一条 ⇒ 请求带 true ⇒ 徽标才出现
+  // 打开 ⇒ data-on=1 ⇒ 再发一条 ⇒ 请求带 true ⇒ 徽标才出现
+  // ⚠️ 发消息会收起「+」工具菜单（openPopover 复位）⇒ 开关随之被卸载，
+  //    必须重新打开菜单才点得到它。
+  await ensureToolsMenu(page);
   await safeClick(goldenToggle);
   await sleep(400);
-  const g1 = ((await goldenState.textContent()) || '').trim();
-  check('点击后黄金记忆开启（✓ 标记出现）', g1 === '✓', `state=${JSON.stringify(g1)}`);
+  const g1 = await goldenOn();
+  check('点击后黄金记忆开启（data-on=1）', g1 === '1', `data-on=${JSON.stringify(g1)}`);
 
   await composerInput.click();
   await composerInput.fill('阶段二十八补丁 P28.1 开启断言');
@@ -930,11 +974,13 @@ async function desktopSuite(browser, base, vp) {
   await page.reload({ waitUntil: 'commit', timeout: 60000 });
   await page.waitForSelector('#apx-playground-input', { timeout: 60000 });
   await sleep(1500);
-  const g2 = ((await goldenState.textContent()) || '').trim();
+  // 刷新后菜单默认收起 ⇒ 重新打开才读得到开关状态
+  await ensureToolsMenu(page);
+  const g2 = await goldenOn();
   check(
     '刷新后黄金记忆仍是开启（用户显式选择被持久化）',
-    g2 === '✓',
-    `state=${JSON.stringify(g2)}`,
+    g2 === '1',
+    `data-on=${JSON.stringify(g2)}`,
   );
 
   // ---- ⑧b 旧版存储键一律作废（升级后所有人刷新即默认关闭）----
@@ -952,13 +998,18 @@ async function desktopSuite(browser, base, vp) {
     });
     const legacyPage = await newPage(legacyCtx);
     await bootstrap(legacyPage, base);
+    // P28.2：开关在「+」工具菜单里 ⇒ 先开菜单再读状态
+    await ensureToolsMenu(legacyPage);
     const legacyState = (
-      (await legacyPage.locator('[data-testid="playground-golden-boost-state"]').textContent()) || ''
+      (await legacyPage
+        .locator('[data-testid="playground-golden-boost-state"]')
+        .first()
+        .getAttribute('data-on')) || ''
     ).trim();
     check(
       '旧版存储键（apipaw_golden_boost=true）被作废 ⇒ 仍是默认关闭',
-      legacyState === '',
-      `state=${JSON.stringify(legacyState)}`,
+      legacyState !== '1',
+      `data-on=${JSON.stringify(legacyState)}`,
     );
     const legacyValue = await legacyPage.evaluate(() =>
       localStorage.getItem('apipaw_golden_boost'),
@@ -997,6 +1048,9 @@ async function desktopSuite(browser, base, vp) {
   }
 
   // ---- ⑩ 业主视角切换 ----
+  // P28.3：顶栏右侧只剩「钱包胶囊 + ⋮」⇒ 切换入口在 ⋮ 菜单里
+  await safeClick(page.locator('[data-testid="ws-topbar-more"]'));
+  await sleep(600);
   await safeClick(page.locator('[data-testid="switch-role"]'));
   await sleep(2500);
   const ownerLoaded = (await page.locator('[data-testid="owner-console"]').count()) === 1;
