@@ -568,8 +568,38 @@ async function main() {
 
     const issues = [];
     await page.goto(base, { waitUntil: 'commit', timeout: 90000 });
-    await page.waitForSelector('text=APIPaw Pocket', { timeout: 90000 });
+    /**
+     * ⚠️ 阶段二十八：移动端侧栏默认折叠 ⇒ 品牌标题「APIPaw Pocket」不在首屏，
+     *    不能拿它当就绪锚点（会一直等到超时）。改用工作台外壳 + 汉堡按钮。
+     */
+    await page.waitForSelector('#apx-ws', { timeout: 90000 });
+    await page.waitForSelector('[data-testid="ws-hamburger"]', { timeout: 90000 });
     await sleep(2500);
+
+    /**
+     * 窄屏下顶栏的「设置密钥 / 口令解锁 / 切换后台」入口收进了「⋯」菜单
+     * （testID 保持不变，见 App.tsx 的 narrow 分支）。
+     *
+     * ⚠️ `openMoreMenu` 必须是**幂等**的：菜单可能已经被别处的动作收起
+     *    （`switchView` 会顺手 `setTopMoreOpen(false)`），
+     *    无脑再点一次「⋯」反而会把它**重新打开** —— 那就会悬浮遮挡页签。
+     */
+    const morePanelVisible = async () =>
+      (await page.locator('[data-testid="ws-topbar-more-panel"]').count()) > 0;
+    const openMoreMenu = async () => {
+      if (await morePanelVisible()) return true;
+      const more = page.locator('[data-testid="ws-topbar-more"]');
+      if ((await more.count()) === 0) return false;
+      await safeClick(more);
+      await sleep(450);
+      return true;
+    };
+    const closeMoreMenu = async () => {
+      if (!(await morePanelVisible())) return;
+      const more = page.locator('[data-testid="ws-topbar-more"]');
+      await safeClick(more);
+      await sleep(450);
+    };
 
     // ---- 买家长页 ----
     await scrollThrough(page);
@@ -580,8 +610,16 @@ async function main() {
     });
 
     // ---- 业主 4 个 Tab ----
+    // 窄屏：先展开顶栏「⋯」菜单，再点「切换至业主/创作者后台」
+    await openMoreMenu();
     await safeClick(page.locator('[data-testid="switch-role"]'));
     await sleep(1200);
+    // 切过去后「⋯」菜单若还悬浮（会遮挡页签）—— 收掉它
+    await closeMoreMenu();
+    // 业主后台是**懒加载 chunk**，必须等它真的挂载出来再审
+    await page
+      .waitForSelector('[data-testid="host-tab-NODES"]', { timeout: 30000 })
+      .catch(() => {});
     for (const tab of ['NODES', 'STUDIO', 'ROYALTY', 'GOVERNANCE']) {
       const btn = page.locator(`[data-testid="host-tab-${tab}"]`);
       if ((await btn.count()) === 0) continue;
@@ -601,11 +639,20 @@ async function main() {
       ['modal-key', 'open-key-modal'],
       ['modal-passkey', 'open-passkey-modal'],
     ]) {
+      // 窄屏：入口在顶栏「⋯」菜单里，先展开菜单再点
+      await openMoreMenu();
       const btn = page.locator(`[data-testid="${testid}"]`);
       if ((await btn.count()) === 0) continue;
       await btn.scrollIntoViewIfNeeded();
       if (!(await safeClick(btn))) continue;
       await sleep(1200);
+      // 弹窗是懒加载 chunk —— 等它真的挂载出来再审
+      await page
+        .waitForSelector(
+          testid === 'open-key-modal' ? '[data-testid="ws-apikey-modal"]' : '#apx-modal-card',
+          { timeout: 30000 },
+        )
+        .catch(() => {});
       await auditSection(page, name, issues);
       await page.screenshot({
         path: path.join(SHOT_DIR, `mobile-${vp.name}-${name}.png`),
@@ -613,6 +660,7 @@ async function main() {
       });
       // 关闭弹窗
       const closers = [
+        '[data-testid="ws-apikey-close"]',
         '[data-testid="api-key-clear"]',
         '[data-testid="passkey-modal-close"]',
         '[data-testid="wallet-modal-close"]',

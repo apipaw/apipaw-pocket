@@ -1,6 +1,3 @@
-import { getAddress } from 'ethers/address';
-import { keccak256, Signature, SigningKey } from 'ethers/crypto';
-
 /**
  * 极简以太坊工具集（阶段十九 · 前端瘦身专用）。
  *
@@ -26,6 +23,11 @@ import { keccak256, Signature, SigningKey } from 'ethers/crypto';
  *     —— 与 ethers `verifyMessage` → `recoverAddress` 同口径；
  *   · `personal_sign` 参数顺序 [hexMessage, address] —— 与 ethers BrowserProvider
  *     的 `signer.signMessage` 发出的 JSON-RPC 完全一致。
+ *
+ * ⚠️ 阶段二十八 P0 · **本文件已不再直接依赖 ethers**：
+ *    验签 / EIP-55 校验和搬到了 `src/wallet/ethCrypto.ts`，
+ *    由调用方 **动态 import** —— 这样 `ethers/crypto`（secp256k1 + keccak，
+ *    约 44 KB gzip）不会进首屏 bundle。纯函数工具留在本文件不变。
  */
 
 /**
@@ -90,33 +92,6 @@ export const bytesToHex = (bytes: Uint8Array): string => {
 
 /** 字符串 → 0x 前缀 UTF-8 十六进制串（ethers `hexlify(string)` 同口径） */
 export const utf8ToHex = (text: string): string => bytesToHex(utf8ToBytes(text));
-
-/** EIP-191 personal_sign 摘要（与 ethers `hashMessage` 逐字节一致） */
-export const hashMessage = (message: string): string => {
-  const msg = utf8ToBytes(message);
-  const prefix = utf8ToBytes(`\x19Ethereum Signed Message:\n${msg.length}`);
-  const buf = new Uint8Array(prefix.length + msg.length);
-  buf.set(prefix, 0);
-  buf.set(msg, prefix.length);
-  return keccak256(buf);
-};
-
-/**
- * 从 personal_sign 签名里恢复签名者地址（EIP-55 校验和形式）。
- *
- * 与 ethers `verifyMessage` 等价，但只依赖 `ethers/crypto`。
- * 签名非法时抛错（由调用方转成 WalletError）。
- */
-export const recoverMessageAddress = (message: string, signature: string): string => {
-  const sig = Signature.from(signature);
-  const pubKey = SigningKey.recoverPublicKey(hashMessage(message), sig);
-  const raw = pubKey.startsWith('0x') ? pubKey.slice(2) : pubKey;
-  // 公钥去掉 0x04 前缀后的 64 字节 → keccak256 → 末 20 字节即地址
-  const body = raw.slice(2);
-  const digest = keccak256(new Uint8Array(body.match(/../g)!.map((h) => parseInt(h, 16))));
-  const addr = digest.slice(-40);
-  return getAddress(addr);
-};
 
 /** 十六进制串左侧补零到指定字节数（ABI 编码用） */
 export const padHex = (hex: string, bytes: number): string =>

@@ -213,20 +213,20 @@ async function measureSelector(page) {
       const b = el.getBoundingClientRect();
       return { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, right: b.right };
     };
-    // 箭头：窄屏在「名称行」里，宽屏在「右侧胶囊列」里
+    // 箭头：Gemini 式下拉的展开/收起态是 ▾ / ▴，两种都要认
     let chevronEl = null;
     const nameCol = nameEl.parentElement;
     const nameRow = nameCol ? nameCol.parentElement : null;
     if (nameRow) {
       const kids = Array.from(nameRow.children || []);
       for (const k of kids) {
-        if (k !== nameCol && (k.textContent || '').trim() === '▾') chevronEl = k;
+        if (k !== nameCol && /^[▾▴]$/.test((k.textContent || '').trim())) chevronEl = k;
       }
     }
     if (!chevronEl && badgeEl) {
       const kids = Array.from(badgeEl.children || []);
       for (const k of kids) {
-        if ((k.textContent || '').trim() === '▾') chevronEl = k;
+        if (/^[▾▴]$/.test((k.textContent || '').trim())) chevronEl = k;
       }
     }
     const cs = getComputedStyle(nameEl);
@@ -342,22 +342,33 @@ async function runViewport(browser, vp) {
     !!sheetAlpha && sheetAlpha.alpha >= 0.99,
     sheetAlpha ? `${sheetAlpha.bg}` : '未找到弹层',
   );
-  const backdropAlpha = await page.evaluate(() => {
-    const item = document.querySelector('[data-testid="playground-model-item-apipaw-auto"]');
-    let el = item ? item.parentElement : null;
-    while (el && el !== document.body) {
-      const bg = getComputedStyle(el).backgroundColor;
-      const m = /rgba?\(([^)]+)\)/.exec(bg);
-      if (m) {
-        const p = m[1].split(',').map((x) => parseFloat(x.trim()));
-        const a = p.length >= 4 ? p[3] : 1;
-        if (a > 0.5 && a < 0.99) return a;
-      }
-      el = el.parentElement;
-    }
-    return null;
+  /**
+   * ⚠️ 阶段二十八：模型下拉从「全屏模态 + 半透明遮罩」改成了
+   *    **锚定在输入舱上方的 Gemini 式弹出层**（规范里就没有遮罩）。
+   *    业务意图不变 —— 弹层必须与底层**视觉隔离**（不透底、不糊在一起），
+   *    这里改为断言「卡片体不透明 + 有阴影/描边」。
+   */
+  const popoverIsolation = await page.evaluate(() => {
+    const pop = document.querySelector('[data-testid="playground-model-popover"]');
+    if (!pop) return null;
+    const cs = getComputedStyle(pop);
+    const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor);
+    const p = m ? m[1].split(',').map((x) => parseFloat(x.trim())) : [];
+    const alpha = p.length >= 4 ? p[3] : 1;
+    return {
+      alpha,
+      shadow: !!cs.boxShadow && cs.boxShadow !== 'none',
+      border: parseFloat(cs.borderTopWidth) > 0,
+      bg: cs.backgroundColor,
+    };
   });
-  check('① 弹层遮罩为半透明深色（0.5 < alpha < 0.99）', backdropAlpha !== null, String(backdropAlpha));
+  check(
+    '① 弹层与底层视觉隔离（不透明卡片 + 阴影/描边）',
+    !!popoverIsolation &&
+      popoverIsolation.alpha >= 0.99 &&
+      (popoverIsolation.shadow || popoverIsolation.border),
+    popoverIsolation ? JSON.stringify(popoverIsolation) : '未找到弹层',
+  );
 
   // ---- ① 弹层打开时**底层不得滚动穿透** ----
   const scrollBefore = await page.evaluate(() => {
@@ -416,27 +427,51 @@ async function runViewport(browser, vp) {
   }
 
   // ---- ③ 窄屏配置折叠 + 对话区变大 ----
-  const cfgToggle = page.locator('[data-testid="playground-mobile-config-toggle"]');
-  check('③ 窄屏出现一行配置摘要', (await cfgToggle.count()) > 0 && (await cfgToggle.isVisible()));
-  const cfgText = (await cfgToggle.innerText().catch(() => '')) || '';
-  check('③ 摘要含预估花费与黄金增强状态', /预估/.test(cfgText) && /黄金增强/.test(cfgText), cfgText.replace(/\n/g, ' '));
-  const costPreview = page.locator('[data-testid="playground-cost-preview"]');
-  const hiddenBefore = await costPreview.isVisible().catch(() => false);
-  check('③ 收起时「本次预计花费」不可见', hiddenBefore === false);
-  await cfgToggle.click();
+  /**
+   * ⚠️ 阶段二十八：Gemini 式输入舱把旧的「窄屏配置折叠条」换成了
+   *    「⚙ 采样参数」按钮 + 常驻的一行参数摘要 + **向上弹出**的参数面板。
+   *    业务意图不变：窄屏只露一行摘要，展开才见完整控件。
+   *    （旧的「本次预计花费」预览条被有意移除 —— 花费统一由回答下方的
+   *      **实测收据**呈现，下面的「③ 账单小票」一组仍在断言实付金额。）
+   */
+  const paramsToggle = page.locator('[data-testid="playground-params-toggle"]');
+  check('③ 窄屏出现采样参数入口', (await paramsToggle.count()) > 0 && (await paramsToggle.isVisible()));
+  const paramsSummary = page.locator('[data-testid="playground-params-summary"]');
+  const summaryText = (await paramsSummary.innerText().catch(() => '')) || '';
+  check(
+    '③ 摘要含温度 / top_p / max 三项',
+    /T=\d/.test(summaryText) && /top_p=\d/.test(summaryText) && /max=\d/.test(summaryText),
+    summaryText.replace(/\n/g, ' '),
+  );
+  const paramsPanel = page.locator('[data-testid="playground-params-panel"]');
+  check('③ 收起时采样参数面板不可见', !(await paramsPanel.isVisible().catch(() => false)));
+  await paramsToggle.click();
   await sleep(600);
-  check('③ 展开后原控件可见', await costPreview.isVisible().catch(() => false));
-  await cfgToggle.click();
+  check('③ 展开后采样参数面板可见', await paramsPanel.isVisible().catch(() => false));
+  const panelBox = await paramsPanel.boundingBox();
+  check(
+    '③ 参数面板向上弹出且不越出视口',
+    !!panelBox && panelBox.y >= 0 && panelBox.y + panelBox.height <= vp.height + 1,
+    panelBox ? `y=${Math.round(panelBox.y)} h=${Math.round(panelBox.height)}` : 'n/a',
+  );
+  await paramsToggle.click();
   await sleep(400);
 
   const termBox = await page.locator('#apx-term').boundingBox();
   const scrollBox = await page.locator('#apx-term > *').last().boundingBox().catch(() => null);
   const termH = termBox ? termBox.height : 0;
   const scrollH = scrollBox ? scrollBox.height : 0;
+  /**
+   * ⚠️ 阶段二十八：对话区不再有「≤ 55vh」的上限 ——
+   *    Gemini 式布局里对话列**吃满剩余高度**（输入舱浮在底部），
+   *    上限约束改为「输入舱完整贴底、对话区仍足够高」。
+   */
+  check('③ 对话区高度充足（≥ 340px）', termH >= 340, `term=${Math.round(termH)}px, scroll=${Math.round(scrollH)}px, vh=${vp.height}`);
+  const composerBox = await page.locator('#apx-ws-composer').boundingBox();
   check(
-    '③ 对话区高度显著变大（≥ 340px 且 ≤ 55vh）',
-    termH >= 340 && termH <= vp.height * 0.58 + 2,
-    `term=${Math.round(termH)}px, scroll=${Math.round(scrollH)}px, vh=${vp.height}`,
+    '③ 输入舱贴底且完整可见（不用滚动）',
+    !!composerBox && composerBox.y + composerBox.height <= vp.height + 1 && composerBox.y >= 0,
+    composerBox ? `y=${Math.round(composerBox.y)} bottom=${Math.round(composerBox.y + composerBox.height)}` : 'n/a',
   );
 
   // ---- ③/④ 发一条消息，产出指标卡与账单小票 ----
@@ -444,30 +479,30 @@ async function runViewport(browser, vp) {
   await input.fill('解释一下 DePIN 的结算规则');
   await sleep(300);
   const inputBox = await input.boundingBox();
-  check('③ 输入框支持多行（≥ 72px）', inputBox && inputBox.height >= 72, inputBox ? `${Math.round(inputBox.height)}px` : 'n/a');
+  check('③ 输入框可用高度 ≥ 44px', inputBox && inputBox.height >= 44, inputBox ? `${Math.round(inputBox.height)}px` : 'n/a');
+  check(
+    '③ 输入框是多行控件（允许换行输入）',
+    await input.evaluate((el) => el.tagName === 'TEXTAREA' || el.getAttribute('multiline') !== null),
+    'n/a',
+  );
   await page.locator('[data-testid="playground-send"]').click();
-  await page.waitForSelector('[data-testid="playground-stat-ttft"]', { timeout: 30000 });
-  await sleep(2500);
-
-  // ---- ④ 三块指标卡零省略号 ----
-  for (const tid of ['playground-stat-ttft', 'playground-stat-tps', 'playground-stat-tokens']) {
-    const tile = page.locator(`[data-testid="${tid}"]`);
-    const texts = tile.locator('div').locator('span');
-    const n = await texts.count();
-    let truncated = [];
-    for (let i = 0; i < n; i++) {
-      const t = texts.nth(i);
-      if (!(await t.isVisible().catch(() => false))) continue;
-      if (await isTruncated(t)) truncated.push((await t.innerText()).slice(0, 24));
-    }
-    check(`④ ${tid} 文本零省略号`, truncated.length === 0, truncated.join(' | '));
-  }
+  /**
+   * ⚠️ 阶段二十八：实测收据**默认折叠为一行胶囊**，
+   *    指标卡与账单明细都在展开后的面板里 ⇒ 先等收据出现、再展开。
+   */
+  await page.waitForSelector('[data-testid="playground-receipt-bar"]', { timeout: 30000 });
+  await sleep(1500);
 
   // ---- ③ 账单小票折叠为一行 ----
   const receiptSummary = page.locator('[data-testid="playground-cost-summary-mobile"]');
   const hasSummary = (await receiptSummary.count()) > 0 && (await receiptSummary.isVisible().catch(() => false));
   check('③ 账单小票折叠为一行摘要', hasSummary);
   if (hasSummary) {
+    // 先保证是「收起」态
+    if (await page.locator('[data-testid="playground-cost-breakdown"]').isVisible().catch(() => false)) {
+      await receiptSummary.click();
+      await sleep(500);
+    }
     const t = (await receiptSummary.innerText()) || '';
     check('③ 摘要含实付金额', /实付\s*\$/.test(t), t.replace(/\n/g, ' '));
     const receiptVisible = await page
@@ -483,7 +518,45 @@ async function runViewport(browser, vp) {
     );
   }
 
-  // ---- ⑤ 窄屏：模型选择触发框改成「上下两行」（名称独占第一行，胶囊下沉第二行）----
+  // ---- ④ 三块指标卡零省略号 ----
+  await page.waitForSelector('[data-testid="playground-stat-ttft"]', { timeout: 30000 });
+  await sleep(1200);
+  for (const tid of ['playground-stat-ttft', 'playground-stat-tps', 'playground-stat-tokens']) {
+    /**
+     * ⚠️ RNW 的 `<Text>` 渲染成 div/span 不固定 —— 这里不猜标签，
+     *    直接在页面里找「带自己文字的叶子节点」，逐个量 scrollWidth > clientWidth。
+     */
+    const truncated = await page.evaluate((tid) => {
+      const tile = document.querySelector(`[data-testid="${tid}"]`);
+      if (!tile) return ['no-tile'];
+      const out = [];
+      const walk = (el) => {
+        for (const child of Array.from(el.children || [])) {
+          const own = Array.from(child.childNodes || [])
+            .filter((n) => n.nodeType === 3)
+            .map((n) => n.textContent || '')
+            .join('')
+            .trim();
+          if (own) {
+            if (child.scrollWidth > child.clientWidth + 1) out.push(own.slice(0, 24));
+          } else {
+            walk(child);
+          }
+        }
+      };
+      walk(tile);
+      return out;
+    }, tid);
+    check(`④ ${tid} 文本零省略号`, truncated.length === 0, truncated.join(' | '));
+  }
+
+  // ---- ⑤ 窄屏：模型选择触发框（Gemini 式内嵌下拉）版式 ----
+  /**
+   * ⚠️ 阶段二十八：旧版「窄屏上下两行 / 宽屏左右并排」的双版式被 Gemini 式
+   *    内嵌下拉统一了 —— 左侧「推理模型 + 模型名」两行，右侧「标签胶囊 + 箭头」。
+   *    业务意图（模型名不能被挤成碎断字、胶囊不遮名字、箭头留在最右）全部保留，
+   *    这里按新结构复述为几何断言。
+   */
   for (const m of [
     { id: 'apipaw-auto', label: 'APIPaw Smart Router' },
     { id: 'apipaw-moa', label: 'APIPaw MoA' },
@@ -507,25 +580,35 @@ async function runViewport(browser, vp) {
       `${mm.lines} 行 / "${mm.text}"`,
     );
     check(
-      `⑤ ${m.label} 模型名宽度充足（≥ 触发框 70%）`,
-      name.width >= sel.width * 0.7,
+      `⑤ ${m.label} 模型名零省略号`,
+      !(await isTruncated(page.locator('#apx-model-selector-value').first())),
+      mm.text,
+    );
+    check(
+      `⑤ ${m.label} 模型名宽度充足（≥ 触发框 55%）`,
+      name.width >= sel.width * 0.55,
       `name=${Math.round(name.width)}px / selector=${Math.round(sel.width)}px`,
     );
     check(
-      `⑤ ${m.label} 标签胶囊整排移到名称下方且不重叠`,
-      badge.top >= name.bottom - 2,
-      `name.bottom=${Math.round(name.bottom)} badge.top=${Math.round(badge.top)}`,
+      `⑤ ${m.label} 标签胶囊与名称不重叠`,
+      !(
+        name.right > badge.x + 2 &&
+        badge.right > name.x + 2 &&
+        name.bottom > badge.top + 2 &&
+        badge.bottom > name.top + 2
+      ),
+      `name=[${Math.round(name.x)},${Math.round(name.right)}]×[${Math.round(name.top)},${Math.round(name.bottom)}] badge=[${Math.round(badge.x)},${Math.round(badge.right)}]×[${Math.round(badge.top)},${Math.round(badge.bottom)}]`,
     );
     check(
-      `⑤ ${m.label} 胶囊行与名称左对齐`,
-      Math.abs(badge.x - name.x) <= 3,
-      `name.x=${Math.round(name.x)} badge.x=${Math.round(badge.x)}`,
+      `⑤ ${m.label} 胶囊列与箭头都在触发框内`,
+      badge.top >= sel.top - 2 && badge.bottom <= sel.bottom + 2,
+      `sel.top=${Math.round(sel.top)} sel.bottom=${Math.round(sel.bottom)} badge=[${Math.round(badge.top)},${Math.round(badge.bottom)}]`,
     );
     check(
-      `⑤ ${m.label} 下拉箭头留在第一行最右`,
-      !!mm.chevronRect && mm.chevronRect.top <= name.bottom && mm.chevronRect.right >= sel.right - 32,
+      `⑤ ${m.label} 下拉箭头留在最右`,
+      !!mm.chevronRect && mm.chevronRect.right >= sel.right - 40,
       mm.chevronRect
-        ? `chevron top=${Math.round(mm.chevronRect.top)} right=${Math.round(mm.chevronRect.right)}`
+        ? `chevron right=${Math.round(mm.chevronRect.right)} sel.right=${Math.round(sel.right)}`
         : '未找到箭头',
     );
   }
@@ -537,7 +620,8 @@ async function runViewport(browser, vp) {
 
 /**
  * 桌面端（1280×800）**零回归**复核：
- * 窄屏的两行版只对 < 768px 生效，宽屏必须仍是「左名称 + 右胶囊」单行并排。
+ * 阶段二十八后窄屏与宽屏共用同一套 Gemini 式内嵌下拉版式，
+ * 这里断言宽屏同样是「左名称 + 右胶囊」并排、名称零省略号。
  */
 async function runDesktop(browser) {
   const vp = { width: 1280, height: 800 };
@@ -561,7 +645,7 @@ async function runDesktop(browser) {
     const name = mm.nameRect;
     const badge = mm.badgeRect;
     check(
-      `⑤ 桌面 ${m.label} 仍是「左名称 + 右胶囊」单行并排`,
+      `⑤ 桌面 ${m.label} 仍是「左名称 + 右胶囊」并排`,
       badge.x >= name.right - 4 && badge.bottom >= name.top,
       `name.right=${Math.round(name.right)} badge.x=${Math.round(badge.x)}`,
     );

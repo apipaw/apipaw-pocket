@@ -394,6 +394,25 @@ async function main() {
   );
 
   console.log('\n[4] 双通道鉴权：业主端点用 JWT，其余端点用 API Key');
+  /**
+   * ⚠️ 阶段二十八：业主端点现在**只在业主后台视图里被拉取**
+   *    （买家工作台首屏不再预取业主数据 —— 首屏要干净，后台又是懒加载 chunk），
+   *    所以这里先切到业主后台，再断言双通道鉴权口径（断言本身一条没减）。
+   *
+   * ⚠️ 钱包弹窗连上后**不会自动关闭**，它的遮罩会挡住顶栏的
+   *    「切换至业主/创作者后台」（Playwright 报 "intercepts pointer events"）——
+   *    这里先显式关掉弹窗（连上后本就该由用户手动关闭）。
+   */
+  const walletClose = page.locator('[data-testid="wallet-modal-close"]');
+  if (await walletClose.count()) {
+    await walletClose.first().click({ timeout: 20000 });
+    await page.waitForTimeout(800);
+  }
+  await page.locator('[data-testid="switch-role"]').first().click({ timeout: 20000 });
+  await page
+    .waitForSelector('[data-testid="host-tab-NODES"]', { timeout: TIMEOUT })
+    .catch(() => {});
+  await page.waitForTimeout(2500);
   const revenueReqs = find('/api/v1/owner/nodes/revenue');
   check(revenueReqs.length >= 1, '拉取了本人节点收益', `实际 ${revenueReqs.length} 次`);
   const revenueAuth = revenueReqs[revenueReqs.length - 1]?.auth || '';
@@ -451,6 +470,12 @@ async function main() {
     revenueStatus = 401;
     await page.reload({ waitUntil: 'commit', timeout: TIMEOUT });
     await page.waitForSelector('[data-testid="open-wallet-modal"]', { timeout: TIMEOUT });
+    // ⚠️ 阶段二十八：刷新后回到买家工作台 —— 业主端点只在后台里被拉取，
+    //    所以要再切一次后台，401（会话失效）才会真的打到收益端点。
+    await page.locator('[data-testid="switch-role"]').first().click({ timeout: 20000 });
+    await page
+      .waitForSelector('[data-testid="host-tab-NODES"]', { timeout: TIMEOUT })
+      .catch(() => {});
     await page.waitForTimeout(4000);
     const after = await page.evaluate(() => window.localStorage.getItem('apipaw.session'));
     check(!after, '会话已被清空（要求重新签名）', after ? '仍在' : '已清');

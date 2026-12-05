@@ -1,6 +1,5 @@
 import { Linking, Platform } from 'react-native';
 import * as ExpoLinking from 'expo-linking';
-import { getAddress } from 'ethers/address';
 import { utf8ToHex } from './eth';
 import {
   ConnectedWallet,
@@ -42,7 +41,14 @@ const toHexChainId = (value: unknown): number => {
   return 0;
 };
 
-const firstAccount = (raw: unknown): string => {
+/**
+ * 从钱包返回的账户列表里取第一个地址，并转成 EIP-55 校验和形式。
+ *
+ * ⚠️ 校验和需要 keccak（`ethers/crypto`），**按需加载** ——
+ *    `await import('./ethCrypto')` 会把 secp256k1 / keccak 拉成一个异步 chunk，
+ *    不进首屏 bundle。
+ */
+const firstAccount = async (raw: unknown): Promise<string> => {
   let list: unknown = raw;
   if (typeof raw === 'string') {
     list = raw.split(',');
@@ -54,7 +60,8 @@ const firstAccount = (raw: unknown): string => {
   if (!/^0x[0-9a-fA-F]{40}$/.test(first)) {
     throw new WalletError('钱包返回的账户地址格式非法');
   }
-  return getAddress(first);
+  const { checksumAddress } = await import('./ethCrypto');
+  return checksumAddress(first);
 };
 
 // ---------------------------------------------------------------------------
@@ -82,7 +89,7 @@ export const injectedAdapter: WalletAdapter = {
     } catch (e) {
       throw new WalletError(`钱包授权被拒绝：${(e as Error)?.message || '用户取消了授权'}`);
     }
-    const address = firstAccount(accounts);
+    const address = await firstAccount(accounts);
     const chainId = toHexChainId(await provider.request({ method: 'eth_chainId' }));
     return { address, chainId };
   },
@@ -244,7 +251,7 @@ export const deepLinkAdapter: WalletAdapter = {
 
   async connect(): Promise<ConnectedWallet> {
     const raw = await requestViaDeepLink('eth_requestAccounts', {});
-    const address = firstAccount(raw);
+    const address = await firstAccount(raw);
     // 移动端深链不回 chainId —— 签名与验签都与链无关，主网签名同样有效
     return { address, chainId: 1 };
   },

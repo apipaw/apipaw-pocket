@@ -1,4 +1,3 @@
-import { recoverMessageAddress } from './eth';
 import { fetchAuthNonce, verifyWalletSignature } from './api';
 import { pickAdapter } from './providers';
 import { ALLOWED_CHAIN_IDS, WalletAdapter, WalletError, WalletSession } from './types';
@@ -45,6 +44,9 @@ export const connectWallet = async (
   const signature = await wallet.signMessage(challenge.message, address);
 
   // 客户端自检：签名必须能恢复出同一个地址（服务端还会再验一次）
+  // ⚠️ 验签实现按需加载（`ethers/crypto` 约 44 KB gzip 不进首屏 bundle）
+  //    动态 import 放在 try 之外 —— 加载失败是**网络问题**，不能谎报成「签名非法」。
+  const { recoverMessageAddress } = await import('./ethCrypto');
   let recovered = '';
   try {
     recovered = recoverMessageAddress(challenge.message, signature);

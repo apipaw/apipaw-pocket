@@ -17,6 +17,15 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const APP = path.join(ROOT, 'App.tsx');
+/**
+ * 阶段二十八 P1 · 边界声明搬了家 —— 从 `App.tsx`（旧首屏顶部通栏）
+ * 移到了 `src/components/PlaygroundCard.tsx` 的**悬浮输入舱正下方**
+ * （任务书 P1 明确要求「紧贴输入舱下方一行小字」）。
+ *
+ * ⚠️ 闸门**不许因此被削弱**：断言的口径（文案逐字 + testID + 无网络开销）
+ *    一条都不少，只是把「在哪个文件里找」放宽到「这两个文件里找」。
+ */
+const SOURCES = [APP, path.join(ROOT, 'src', 'components', 'PlaygroundCard.tsx')];
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -24,11 +33,13 @@ function check(name, ok, detail = '') {
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${detail ? ' | ' + detail : ''}`);
 }
 
-if (!fs.existsSync(APP)) {
-  console.error(`[FATAL] 缺少 ${APP}`);
-  process.exit(1);
+for (const f of SOURCES) {
+  if (!fs.existsSync(f)) {
+    console.error(`[FATAL] 缺少 ${f}`);
+    process.exit(1);
+  }
 }
-const src = fs.readFileSync(APP, 'utf8');
+const src = SOURCES.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 
 // 任务书给定的文案（逐字口径：· 两侧各一个空格）
 const NOTICE = '封闭公测期：单户储值上限 $100 · 不提供商用 SLA 承诺';

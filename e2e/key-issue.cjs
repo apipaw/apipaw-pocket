@@ -205,8 +205,15 @@ async function main() {
   page.on('pageerror', (e) => pageErrors.push(String(e)));
   const seen = await mockCloud(page, '200');
 
-  console.log('\n[1] 无密钥访问 —— 密钥弹窗自动打开，签发台可见');
+  console.log('\n[1] 无密钥访问 —— 从顶栏「设置密钥」进签发台');
   await page.goto(baseUrl, { waitUntil: 'commit', timeout: 60000 });
+  /**
+   * ⚠️ 阶段二十八：签发台搬进了**懒加载弹窗**，且首屏不再自动弹窗
+   *    （首屏必须是干净的对话画布 + 悬浮输入舱，见任务书 P1）——
+   *    这里显式点顶栏入口进签发台，业务断言一条不减。
+   */
+  await page.waitForSelector('#apx-ws', { timeout: 60000 });
+  await page.locator('[data-testid="open-key-modal"]').first().click({ timeout: 20000 });
   await page.waitForSelector('[data-testid="key-issue-panel"]', { timeout: 60000 });
   check(true, '签发台面板渲染');
   check((await page.locator('[data-testid="issue-key-btn"]').count()) > 0, '「签发新 Key」入口存在');
@@ -256,7 +263,7 @@ async function main() {
   // ---------------- 场景 2: 429 限流提示 ----------------
   console.log('\n[6] 限流 429 —— 必须给出明确提示');
   // 必须用**独立的 context**：场景 1 已经把 Key 写进了 localStorage，
-  // 同一个 context 里的新页面会带着密钥访问 → 弹窗不再自动打开。
+  // 同一个 context 里的新页面会带着密钥访问（阶段二十八后签发台也不再自动弹出）。
   const context2 = await browser.newContext({
     viewport: { width: 1280, height: 900 },
     locale: 'zh-CN',
@@ -266,6 +273,8 @@ async function main() {
   page2.on('pageerror', (e) => pageErrors.push(String(e)));
   await mockCloud(page2, '429');
   await page2.goto(baseUrl, { waitUntil: 'commit', timeout: 60000 });
+  await page2.waitForSelector('#apx-ws', { timeout: 60000 });
+  await page2.locator('[data-testid="open-key-modal"]').first().click({ timeout: 20000 });
   await page2.waitForSelector('[data-testid="issue-key-btn"]', { timeout: 60000 });
   await page2.locator('[data-testid="issue-key-btn"]').click({ timeout: 20000 });
   await page2.waitForSelector('[data-testid="issue-key-error"]', { timeout: 20000 });
