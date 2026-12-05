@@ -548,13 +548,25 @@ async function newPage(context) {
     const req = route.request();
     const u = new URL(req.url());
     if (req.method() === 'POST' && u.pathname === '/v1/chat/completions') {
+      // 阶段二十八补丁 P28.1 · 假网关**回显**请求里的黄金记忆开关：
+      //   关（golden_boost 非 true）⇒ 注入 0 条；开 ⇒ 注入 2 条。
+      // ⚠️ 旧假响应恒回 2 ⇒ 前端永远亮着"已注入 N 条"徽标，
+      //    根本测不出"关闭态不许渲染徽标"这条契约。
+      let chatBody = {};
+      try {
+        chatBody = JSON.parse(req.postData() || '{}');
+      } catch (e) {
+        chatBody = {};
+      }
+      page.__lastChatBody = chatBody;
+      const goldenCount = chatBody.golden_boost === true ? 2 : 0;
       await route.fulfill({
         status: 200,
         contentType: 'text/event-stream; charset=utf-8',
         headers: {
           'X-APIPaw-Dispatch': 'node',
           'X-Request-ID': 'phase28-req-0001',
-          'X-APIPaw-Golden-Boost-Count': '2',
+          'X-APIPaw-Golden-Boost-Count': String(goldenCount),
           // ⚠️ 线上网关（apipaw-cloud/server.py 的 CORSMiddleware）会 expose 这批头，
           //    浏览器跨域才读得到 X-APIPaw-Dispatch / X-Request-ID。
           //    假响应必须复刻这一行为，否则前端会刷一串
@@ -859,13 +871,101 @@ async function desktopSuite(browser, base, vp) {
     await sleep(400);
   }
 
-  // ---- ⑧ 黄金记忆开关 ----
+  // ---- ⑧ 黄金记忆开关（阶段二十八补丁 P28.1 · **默认关闭 / opt-in**）----
   const goldenState = page.locator('[data-testid="playground-golden-boost-state"]');
-  const g0 = (await goldenState.textContent()) || '';
-  await safeClick(page.locator('[data-testid="playground-golden-boost-toggle"]'));
+  const goldenToggle = page.locator('[data-testid="playground-golden-boost-toggle"]');
+  const goldenBadge = page.locator('[data-testid="playground-golden-boost-badge"]');
+  const composerInput = page.locator('#apx-playground-input');
+  const sendBtn = page.locator('[data-testid="playground-send"]');
+
+  const g0 = ((await goldenState.textContent()) || '').trim();
+  check(
+    '黄金记忆默认**关闭**（无 ✓ 标记）',
+    g0 === '',
+    `state=${JSON.stringify(g0)}`,
+  );
+
+  // 关闭态发一条消息 ⇒ 请求必须**显式**带 golden_boost:false
+  await composerInput.click();
+  await composerInput.fill('阶段二十八补丁 P28.1 默认关闭断言');
+  await sleep(200);
+  await safeClick(sendBtn);
+  await sleep(2500);
+  const body0 = page.__lastChatBody || {};
+  check(
+    '关闭态请求显式携带 golden_boost=false',
+    body0.golden_boost === false,
+    `body.golden_boost=${JSON.stringify(body0.golden_boost)}`,
+  );
+  check(
+    '关闭态（后端注入 0 条）不渲染「已注入 N 条黄金记忆」徽标',
+    (await goldenBadge.count()) === 0,
+    `badge=${await goldenBadge.count()}`,
+  );
+
+  // 打开 ⇒ ✓ 出现 ⇒ 再发一条 ⇒ 请求带 true ⇒ 徽标才出现
+  await safeClick(goldenToggle);
   await sleep(400);
-  const g1 = (await goldenState.textContent()) || '';
-  check('黄金记忆开关可切换（状态标记变化）', g0.trim() !== g1.trim(), `${JSON.stringify(g0)} → ${JSON.stringify(g1)}`);
+  const g1 = ((await goldenState.textContent()) || '').trim();
+  check('点击后黄金记忆开启（✓ 标记出现）', g1 === '✓', `state=${JSON.stringify(g1)}`);
+
+  await composerInput.click();
+  await composerInput.fill('阶段二十八补丁 P28.1 开启断言');
+  await sleep(200);
+  await safeClick(sendBtn);
+  await sleep(2500);
+  const body1 = page.__lastChatBody || {};
+  check(
+    '开启态请求显式携带 golden_boost=true',
+    body1.golden_boost === true,
+    `body.golden_boost=${JSON.stringify(body1.golden_boost)}`,
+  );
+  check(
+    '开启态（后端注入 2 条）渲染「已注入 N 条黄金记忆」徽标',
+    (await goldenBadge.count()) > 0,
+    `badge=${await goldenBadge.count()}`,
+  );
+
+  // 刷新后仍是开启 ⇒ 用户的**显式选择**被持久化
+  await page.reload({ waitUntil: 'commit', timeout: 60000 });
+  await page.waitForSelector('#apx-playground-input', { timeout: 60000 });
+  await sleep(1500);
+  const g2 = ((await goldenState.textContent()) || '').trim();
+  check(
+    '刷新后黄金记忆仍是开启（用户显式选择被持久化）',
+    g2 === '✓',
+    `state=${JSON.stringify(g2)}`,
+  );
+
+  // ---- ⑧b 旧版存储键一律作废（升级后所有人刷新即默认关闭）----
+  if (vp.width === 1440) {
+    const legacyCtx = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      locale: 'zh-CN',
+    });
+    await legacyCtx.addInitScript(() => {
+      try {
+        localStorage.setItem('apipaw.api_key', 'paw_phase28_key');
+        // 旧版键（无版本后缀）写着"开" ⇒ 升级后必须被忽略并清掉
+        localStorage.setItem('apipaw_golden_boost', 'true');
+      } catch (e) {}
+    });
+    const legacyPage = await newPage(legacyCtx);
+    await bootstrap(legacyPage, base);
+    const legacyState = (
+      (await legacyPage.locator('[data-testid="playground-golden-boost-state"]').textContent()) || ''
+    ).trim();
+    check(
+      '旧版存储键（apipaw_golden_boost=true）被作废 ⇒ 仍是默认关闭',
+      legacyState === '',
+      `state=${JSON.stringify(legacyState)}`,
+    );
+    const legacyValue = await legacyPage.evaluate(() =>
+      localStorage.getItem('apipaw_golden_boost'),
+    );
+    check('旧版存储键已被清除', legacyValue === null, `value=${JSON.stringify(legacyValue)}`);
+    await legacyCtx.close();
+  }
 
   // ---- ⑨ 懒加载面板 ----
   const panels = [

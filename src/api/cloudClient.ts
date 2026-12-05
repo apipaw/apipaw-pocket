@@ -1452,9 +1452,9 @@ export interface ChatOnceOptions {
   topP?: number;
   maxTokens?: number;
   systemPrompt?: string;
-  /** 阶段十四 P1 · 黄金记忆增强（Few-Shot 注入）。
-   *  `true` ⇒ 请求体显式带 `golden_boost: true`（虚拟元模型默认已开，这里是显式确认）；
-   *  `false` ⇒ 显式关闭；`undefined` ⇒ 不下发该字段，由网关按模型类型自行判定。 */
+  /** 阶段十四 P1 / 阶段二十八补丁 P28.1 · 黄金记忆增强（Few-Shot 注入）。
+   *  `true` ⇒ 请求体显式带 `golden_boost: true`；
+   *  `false` ⇒ 显式关闭；`undefined` ⇒ 不下发该字段（网关侧也已**默认关闭**）。 */
   goldenBoost?: boolean;
 }
 
@@ -1739,7 +1739,9 @@ export const streamChat = (options: StreamChatOptions): StreamChatHandle => {
   if (options.temperature !== undefined) requestBody.temperature = options.temperature;
   if (options.topP !== undefined) requestBody.top_p = options.topP;
   if (options.maxTokens !== undefined) requestBody.max_tokens = options.maxTokens;
-  // 阶段十四 P1：显式声明是否要黄金记忆增强（undefined ⇒ 交给网关按模型判定）
+  // 阶段十四 P1 / 阶段二十八补丁 P28.1：显式声明是否要黄金记忆增强。
+  // ⚠️ 网关侧已改成**默认关闭**（opt-in）—— 前端永远传布尔值，
+  //    绝不靠"网关自己猜"来决定要不要注入无关语料。
   if (options.goldenBoost !== undefined) requestBody.golden_boost = !!options.goldenBoost;
   xhr.send(JSON.stringify(requestBody));
 

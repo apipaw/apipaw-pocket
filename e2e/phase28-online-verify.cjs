@@ -6,7 +6,7 @@
  *
  * 口径：只读 —— 只 GET、不写任何生产数据、不碰账本。
  * 断言：
- *   ① 双站首页 200 且引用**新 bundle**（index-a58d305f…）；
+ *   ① 双站首页 200 且引用**新 bundle**（index-de922a83…）；
  *   ② 双站首屏是 **Gemini 工作台**（#apx-ws 存在、侧栏、悬浮输入舱）；
  *   ③ **默认浅色主题**（html[data-theme="light"] / 未设置即浅色）；
  *   ④ ☀/🌙 主题切换即时生效，且**刷新后保持**（localStorage apipaw_theme）；
@@ -18,7 +18,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const TIMEOUT = Number(process.env.APIPAW_E2E_NAV_TIMEOUT || 120000);
-const NEW_INDEX = 'index-a58d305fa39c04af7dacddfa11a2fde6.js';
+const NEW_INDEX = 'index-de922a83f274ac6462e99e04ea4905a9.js';
 const SITES = [
   { name: 'pocket', url: 'https://pocket.apipaw.com/', expectOwner: false },
   { name: 'console', url: 'https://console.apipaw.com/', expectOwner: true },
