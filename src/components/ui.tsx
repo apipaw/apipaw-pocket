@@ -130,12 +130,22 @@ export const Toggle: React.FC<ToggleProps> = ({ value, onChange, disabled, testI
     }).start();
   }, [anim, value]);
 
-  const trackColor = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['rgba(255, 255, 255, 0.10)', colors.accent],
-  });
+  /**
+   * ⚠️ 阶段二十八 P0 · **不能对颜色做 Animated 插值**
+   *
+   * 主题色现在是 `var(--apx-accent)`（CSS 变量），
+   * 而 RNW 的 `AnimatedInterpolation` 只认字面量颜色 ——
+   * 拿 `rgba(...)` 与 `var(...)` 一起插值会抛
+   * `Invariant Violation: invalid pattern ...`，
+   * **整个业主后台会因此白屏**（Toggle 在 NODES 页签里到处都是）。
+   *
+   * ⇒ 改为「静态轨道 + 主题色覆盖层」：
+   *    轨道底色固定（`--apx-border`，随主题走），
+   *    覆盖层用 `--apx-accent` 并对**不透明度**做动画 ——
+   *    视觉等价，且 100% 主题感知。
+   */
   const thumbLeft = anim.interpolate({ inputRange: [0, 1], outputRange: [3, 25] });
-  const glowOpacity = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 0.55] });
+  const glowOpacity = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
 
   return (
     <TouchableOpacity
@@ -148,7 +158,7 @@ export const Toggle: React.FC<ToggleProps> = ({ value, onChange, disabled, testI
       onPress={() => onChange(!value)}
       style={styles.toggleHit}
     >
-      <Animated.View style={[styles.toggleTrack, { backgroundColor: trackColor }]}>
+      <Animated.View style={styles.toggleTrack}>
         <Animated.View style={[styles.toggleGlow, { opacity: glowOpacity }]} />
         <Animated.View style={[styles.toggleThumb, { left: thumbLeft }]} />
       </Animated.View>
@@ -309,6 +319,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.borderStrong,
+    backgroundColor: colors.border,
   },
   toggleGlow: {
     position: 'absolute',

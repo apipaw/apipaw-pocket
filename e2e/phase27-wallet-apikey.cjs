@@ -205,6 +205,32 @@ async function seedSession(page) {
   );
 }
 
+/**
+ * 打开「设置 API 密钥」弹窗。
+ *
+ * ⚠️ 阶段二十八：签发台现在住在**懒加载弹窗**里（不再常驻首屏），
+ *    且窄屏下入口收在顶栏「⋯」菜单中 —— 所以两件事都得先做：
+ *      ① 必要时展开「⋯」菜单
+ *      ② 点开弹窗并等它真的挂载
+ *    testID 全部保持不变（`open-key-modal` / `key-issue-panel`）。
+ */
+async function openKeyModal(page) {
+  // 等工作台外壳真的挂上（否则顶栏按钮还不存在）
+  await page.waitForSelector('#apx-ws', { timeout: 60000 });
+  let btn = page.locator('[data-testid="open-key-modal"]');
+  if (!(await btn.first().isVisible().catch(() => false))) {
+    const more = page.locator('[data-testid="ws-topbar-more"]');
+    if ((await more.count()) > 0) {
+      await more.first().click();
+      await sleep(400);
+    }
+    btn = page.locator('[data-testid="open-key-modal"]');
+  }
+  await btn.first().waitFor({ state: 'visible', timeout: 30000 });
+  await btn.first().click({ timeout: 20000 });
+  await page.waitForSelector('[data-testid="key-issue-panel"]', { timeout: 30000 });
+}
+
 async function main() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) {
     console.error(`未找到构建产物: ${path.join(DIST, 'index.html')} —— 请先 npx expo export -p web`);
@@ -230,7 +256,7 @@ async function main() {
   await seedSession(page1);
   const seen1 = await mockCloud(page1, '200');
   await page1.goto(baseUrl, { waitUntil: 'commit', timeout: 60000 });
-  await page1.waitForSelector('[data-testid="key-issue-panel"]', { timeout: 60000 });
+  await openKeyModal(page1);
 
   const bindRow = await page1.locator('[data-testid="issue-key-wallet-binding"]').count();
   check(bindRow > 0, '展示钱包绑定状态行');
@@ -352,6 +378,7 @@ async function main() {
     await seedSession(pageM);
     await mockCloud(pageM, '200');
     await pageM.goto(baseUrl, { waitUntil: 'commit', timeout: 60000 });
+    await openKeyModal(pageM);
     await pageM.waitForSelector('[data-testid="issue-key-wallet-binding"]', { timeout: 60000 });
     const overflow = await pageM.evaluate(() => {
       const doc = document.documentElement;

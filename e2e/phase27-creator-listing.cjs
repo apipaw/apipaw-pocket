@@ -233,6 +233,22 @@ async function setupPage(browser, viewport) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  /**
+   * 「查看提交指南」指向 GitHub 上的手册。
+   *
+   * ⚠️ 弹窗导航到**外网**时，若网络不可达（本地沙箱 / 离线 CI），
+   *    Chromium 会在导航失败后立刻关掉那个标签页 ——
+   *    Playwright 连「page 事件」都来不及看到，断言就变成随机红。
+   *    这里把 github.com 的导航本地兜底 ⇒「打开新标签页」这一断言
+   *    与网络无关，永远确定。
+   */
+  await context.route('**://github.com/**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: '<html><body><h1>CREATOR-LISTING-GUIDE</h1></body></html>',
+    });
+  });
   await page.route('**://cloud.apipaw.com/**', async (route) => {
     const u = new URL(route.request().url());
     const obj = mockFor(u.pathname, route.request().method());
@@ -243,18 +259,37 @@ async function setupPage(browser, viewport) {
   return { context, page, errors };
 }
 
-/** 切到业主视角 */
+/**
+ * 切到业主视角。
+ *
+ * ⚠️ 阶段二十八：窄屏下「切换至业主/创作者后台」收在顶栏「⋯」菜单里
+ *    （testID 不变），而且业主后台是**懒加载 chunk** —— 必须等它挂载出来，
+ *    否则后面的 `host-tab-*` 一个都点不到。
+ */
 async function enterHost(page) {
-  const btn = page.locator('[data-testid="switch-role"]');
+  await page.waitForSelector('#apx-ws', { timeout: 60000 });
+  let btn = page.locator('[data-testid="switch-role"]');
+  if (!(await btn.first().isVisible().catch(() => false))) {
+    const more = page.locator('[data-testid="ws-topbar-more"]');
+    if ((await more.count()) > 0) {
+      await more.first().click();
+      await sleep(400);
+    }
+    btn = page.locator('[data-testid="switch-role"]');
+  }
   if (await btn.count()) {
     await btn.first().click();
     await sleep(600);
   }
+  await page
+    .waitForSelector('[data-testid="host-tab-NODES"]', { timeout: 30000 })
+    .catch(() => {});
 }
 
 /** 切到指定业主 Tab */
 async function gotoHostTab(page, tab) {
   const btn = page.locator(`[data-testid="host-tab-${tab}"]`);
+  await btn.first().waitFor({ state: 'attached', timeout: 20000 }).catch(() => {});
   if (await btn.count()) {
     await btn.first().click();
     await sleep(1200);

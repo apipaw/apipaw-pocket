@@ -176,6 +176,23 @@ async function sendOne(page) {
   await sleep(2500);
 }
 
+/**
+ * ⚠️ 阶段二十八：账单小票改成**默认收起**的单行胶囊（点开才见明细），
+ *    「实付 / 已免单 / 明细」这些行都在展开态里 ——
+ *    这里显式展开一次，断言口径不变。
+ *
+ * ⚠️ 阶段二十八：会话历史**持久化**到 localStorage ⇒ 重新 goto 后
+ *    上一个用例的小票仍在 DOM 里 ⇒ 一律操作/断言**最后一条**。
+ */
+async function expandReceipt(page) {
+  const toggle = page.locator('[data-testid="playground-receipt-toggle"]');
+  if ((await toggle.count()) === 0) return;
+  const panel = page.locator('[data-testid="playground-cost-breakdown"]');
+  if (await panel.last().isVisible().catch(() => false)) return;
+  await toggle.last().click({ timeout: 10000 }).catch(() => {});
+  await sleep(500);
+}
+
 async function main() {
   const server = await startStaticServer();
   const port = server.address().port;
@@ -282,8 +299,8 @@ async function main() {
   await openPage();
   await sendOne(page);
 
-  const nodeTier = page.locator('[data-testid="playground-tier-node"]');
-  const modelTier = page.locator('[data-testid="playground-tier-model"]');
+  const nodeTier = page.locator('[data-testid="playground-tier-node"]').last();
+  const modelTier = page.locator('[data-testid="playground-tier-model"]').last();
   check((await nodeTier.count()) > 0, '节点档位芯片存在');
   check((await modelTier.count()) > 0, '模型需求档位芯片存在');
   const nodeTierText = await nodeTier.innerText().catch(() => '');
@@ -300,14 +317,18 @@ async function main() {
   mode = 'waived_sim';
   await openPage();
   await sendOne(page);
+  await expandReceipt(page);
 
-  const waived = page.locator('[data-testid="playground-receipt-waived"]');
+  const waived = page.locator('[data-testid="playground-receipt-waived"]').last();
   check((await waived.count()) > 0, '免单提示存在');
   const waivedText = await waived.innerText().catch(() => '');
   console.log(`  [debug] 免单提示: ${waivedText.replace(/\n/g, ' ')}`);
   check(waivedText.includes('免单'), '免单提示写明「免单」', waivedText.replace(/\n/g, ' '));
   check(waivedText.includes('模拟回答'), '免单提示给出原因（模拟回答）', waivedText.replace(/\n/g, ' '));
-  const waivedTotal = await page.locator('[data-testid="playground-receipt-total"]').innerText();
+  const waivedTotal = await page
+    .locator('[data-testid="playground-receipt-total"]')
+    .last()
+    .innerText();
   console.log(`  [debug] 总额: ${waivedTotal.replace(/\n/g, ' ')}`);
   check(waivedTotal.includes('0.000000'), '免单时买家实付为 0', waivedTotal.replace(/\n/g, ' '));
   check(waivedTotal.includes('已免单'), '总额行标注「已免单」', waivedTotal.replace(/\n/g, ' '));
@@ -317,13 +338,17 @@ async function main() {
   mode = 'waived_break';
   await openPage();
   await sendOne(page);
+  await expandReceipt(page);
 
-  const breakWaived = page.locator('[data-testid="playground-receipt-waived"]');
+  const breakWaived = page.locator('[data-testid="playground-receipt-waived"]').last();
   check((await breakWaived.count()) > 0, '断流免单提示存在');
   const breakText = await breakWaived.innerText().catch(() => '');
   console.log(`  [debug] 断流免单: ${breakText.replace(/\n/g, ' ')}`);
   check(breakText.includes('断流'), '断流免单提示写明「断流」', breakText.replace(/\n/g, ' '));
-  const breakTotal = await page.locator('[data-testid="playground-receipt-total"]').innerText();
+  const breakTotal = await page
+    .locator('[data-testid="playground-receipt-total"]')
+    .last()
+    .innerText();
   check(breakTotal.includes('0.000000'), '断流时买家实付为 0', breakTotal.replace(/\n/g, ' '));
 
   // ---------- 4. 严格模式 503 no_capacity ----------
@@ -332,7 +357,7 @@ async function main() {
   await openPage();
   await sendOne(page);
 
-  const cap = page.locator('[data-testid="playground-capacity-error"]');
+  const cap = page.locator('[data-testid="playground-capacity-error"]').last();
   check((await cap.count()) > 0, '容量错误视图存在');
   const capText = await cap.innerText().catch(() => '');
   console.log(`  [debug] 容量视图: ${capText.replace(/\n/g, ' ')}`);
@@ -340,7 +365,10 @@ async function main() {
   check(capText.includes('未产生服务'), '503 视图说明未产生服务', capText.replace(/\n/g, ' '));
   check(capText.includes('5 秒'), '503 视图按 Retry-After 提示 5 秒后重试', capText.replace(/\n/g, ' '));
   check(capText.includes('未计费'), '503 视图说明本次未计费', capText.replace(/\n/g, ' '));
-  const capCode = await page.locator('[data-testid="playground-capacity-code"]').innerText();
+  const capCode = await page
+    .locator('[data-testid="playground-capacity-code"]')
+    .last()
+    .innerText();
   check(capCode.includes('no_capacity'), '容量错误带上错误码 no_capacity', capCode.trim());
   const rawErr = await page.locator('text=/推理请求失败 \\(HTTP/').count();
   check(rawErr === 0, '不再直接甩「推理请求失败 (HTTP 503)」');
@@ -351,13 +379,16 @@ async function main() {
   await openPage();
   await sendOne(page);
 
-  const cap2 = page.locator('[data-testid="playground-capacity-error"]');
+  const cap2 = page.locator('[data-testid="playground-capacity-error"]').last();
   check((await cap2.count()) > 0, '容量错误视图存在（504）');
   const capText2 = await cap2.innerText().catch(() => '');
   console.log(`  [debug] 容量视图: ${capText2.replace(/\n/g, ' ')}`);
   check(capText2.includes('超时'), '504 视图说明「超时」', capText2.replace(/\n/g, ' '));
   check(capText2.includes('5 秒'), '504 视图按 Retry-After 提示 5 秒后重试', capText2.replace(/\n/g, ' '));
-  const capCode2 = await page.locator('[data-testid="playground-capacity-code"]').innerText();
+  const capCode2 = await page
+    .locator('[data-testid="playground-capacity-code"]')
+    .last()
+    .innerText();
   check(capCode2.includes('dispatch_timeout'), '容量错误带上错误码 dispatch_timeout', capCode2.trim());
 
   check(pageErrors.length === 0, '无 JS 运行时错误', pageErrors.join(' | '));

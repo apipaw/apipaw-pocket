@@ -1,39 +1,127 @@
 /**
- * APIPaw Pocket 设计令牌 —— Web3 DePIN / 暗黑科幻
+ * APIPaw Pocket 设计令牌 —— 双主题（浅色白底默认 / 深色一键切换）
  *
- * 视觉基线（与桌面端 Agent 同源）：
- *   · 底色近乎纯黑（#050509，比 zinc-950 更深），靠极光渐变 + 网格纹理制造纵深
- *   · 卡片是「磨砂玻璃」：半透明白底 + 1px 高光描边，而不是实心色块
- *   · 三个点缀色各司其职：翠绿 = 在线/正常，霓虹蓝 = 数据流，亮紫 = 创作者/生态
+ * 阶段二十八 P0 的核心决定
+ * -----------------------
+ * 1. **所有颜色一律走语义化 CSS 变量**（`var(--apx-*)`），不写死 hex。
+ *    react-native-web 0.21 的 `normalizeColor` **显式支持** `var(...)`
+ *    （见 node_modules/react-native-web/dist/modules/isWebColor/index.js：
+ *      `color.indexOf('var(') === 0` 直接放行），
+ *    因此**一个 CSS 变量表就能换掉整站配色** —— 30+ 个组件零改动跟随主题。
+ *    这是本轮能做到「全局换肤而不用逐组件改造」的技术前提。
  *
- * 玻璃拟态里那些 RN 表达不了的属性（backdrop-filter、渐变描边、渐变文字、
- * 呼吸灯、终端内阴影）统一交给 `src/ui/webTheme.ts` 的 Web 专属 CSS 层，
- * 通过元素的 `id` 前缀做选择器挂载 —— RNW 会把 `id` 原样映射到 DOM。
+ * 2. **原生端回退**：RN 没有 CSS 变量，`var(--apx-bg)` 在 iOS/Android 上非法。
+ *    故按 `Platform.OS` 分叉：Web 用变量，原生用等价的深色字面量。
+ *    （Web 产物是唯一部署目标，原生仅保证不崩、不白屏。）
+ *
+ * 3. **对比度纪律**：浅色主题下每一个**文字色**都必须对白底满足 WCAG AA（≥4.5:1）。
+ *    点缀色（绿/紫/琥珀）拆成两支：
+ *      · `--apx-accent` 等 —— 供**边框/圆点/图形**使用（不受文字对比度约束）；
+ *      · `--apx-*-ink`   —— 供**文字**使用，保证 AA。
+ *    这条纪律直接来自阶段二十八任务书「绝不出现白底浅灰字看不清」。
+ *
+ * 变量表本体在 `src/ui/webTheme.ts`（CSS 侧），这里是它的 TS 侧镜像。
  */
 
-export const colors = {
+import { Platform } from 'react-native';
+
+/** 主题模式 —— 浅色为默认（Gemini 桌面端质感）。 */
+export type ThemeMode = 'light' | 'dark';
+
+const isWeb = Platform.OS === 'web';
+
+/**
+ * Web 侧：语义化变量引用。
+ *
+ * ⚠️ 命名必须与 `src/ui/webTheme.ts` 里的 `--apx-*` 一一对应 ——
+ *    少定义一个就会在浏览器里退化成 `transparent`（RNW 会把非法颜色丢掉）。
+ */
+const WEB_COLORS = {
   // ---- 背景层 ----
-  bg: '#050509',
-  bgDeep: '#020204',
-  bgElevated: '#0A0A11',
+  bg: 'var(--apx-bg)',
+  bgDeep: 'var(--apx-bg-deep)',
+  bgElevated: 'var(--apx-bg-elevated)',
 
-  // ---- 玻璃层 ----
-  card: 'rgba(255, 255, 255, 0.035)',
-  cardAlt: 'rgba(255, 255, 255, 0.06)',
-  cardHover: 'rgba(255, 255, 255, 0.085)',
-  cardSolid: '#0B0B12',
+  // ---- 卡片层 ----
+  card: 'var(--apx-card)',
+  cardAlt: 'var(--apx-card-alt)',
+  cardHover: 'var(--apx-card-hover)',
+  cardSolid: 'var(--apx-card-solid)',
 
-  border: 'rgba(255, 255, 255, 0.09)',
+  border: 'var(--apx-border)',
+  borderStrong: 'var(--apx-border-strong)',
+  divider: 'var(--apx-divider)',
+
+  // ---- 点缀色（图形用）----
+  accent: 'var(--apx-accent)',
+  accentSoft: 'var(--apx-accent-soft)',
+  cyan: 'var(--apx-cyan)',
+  cyanSoft: 'var(--apx-cyan-soft)',
+  blue: 'var(--apx-blue)',
+  purple: 'var(--apx-purple)',
+  purpleSoft: 'var(--apx-purple-soft)',
+  pink: 'var(--apx-pink)',
+  warn: 'var(--apx-warn)',
+  warnSoft: 'var(--apx-warn-soft)',
+  danger: 'var(--apx-danger)',
+  dangerSoft: 'var(--apx-danger-soft)',
+  dangerDark: 'var(--apx-danger-dark)',
+  resume: 'var(--apx-resume)',
+
+  // ---- 点缀色（文字用，保证 AA）----
+  accentInk: 'var(--apx-accent-ink)',
+  cyanInk: 'var(--apx-cyan-ink)',
+  purpleInk: 'var(--apx-purple-ink)',
+  warnInk: 'var(--apx-warn-ink)',
+  dangerInk: 'var(--apx-danger-ink)',
+  /** 落在实心主按钮上的文字色 */
+  onAccent: 'var(--apx-on-accent)',
+
+  // ---- 文字层 ----
+  textPrimary: 'var(--apx-text-primary)',
+  textSecondary: 'var(--apx-text-secondary)',
+  textBody: 'var(--apx-text-body)',
+  textMuted: 'var(--apx-text-muted)',
+  /** 输入框 / 代码块的等宽底色 */
+  codeBg: 'var(--apx-code-bg)',
+
+  // ---- 选中胶囊（当前会话 / 用户气泡）----
+  pill: 'var(--apx-pill)',
+  pillInk: 'var(--apx-pill-ink)',
+
+  // ---- 图表色板 ----
+  chartPrompt: 'var(--apx-chart-prompt)',
+  chartCompletion: 'var(--apx-chart-completion)',
+  chartBase: 'var(--apx-chart-base)',
+  chartCreator: 'var(--apx-chart-creator)',
+  chartGrid: 'var(--apx-chart-grid)',
+} as const;
+
+/**
+ * 原生端：等价的深色字面量。
+ *
+ * 变量与 Web 侧**逐项同名**，保证原生不会出现 `undefined` 颜色。
+ */
+const NATIVE_COLORS = {
+  bg: '#131314',
+  bgDeep: '#0E0E0F',
+  bgElevated: '#252627',
+
+  card: '#1E1F20',
+  cardAlt: '#252627',
+  cardHover: '#2D2E2F',
+  cardSolid: '#1E1F20',
+
+  border: 'rgba(255, 255, 255, 0.10)',
   borderStrong: 'rgba(255, 255, 255, 0.18)',
   divider: 'rgba(255, 255, 255, 0.07)',
 
-  // ---- 点缀色 ----
-  accent: '#34D399', // 翠绿 · 在线 / 正常
+  accent: '#34D399',
   accentSoft: 'rgba(52, 211, 153, 0.14)',
-  cyan: '#22D3EE', // 霓虹蓝 · 数据流
+  cyan: '#22D3EE',
   cyanSoft: 'rgba(34, 211, 238, 0.14)',
   blue: '#60A5FA',
-  purple: '#A78BFA', // 亮紫 · 创作者 / 生态
+  purple: '#A78BFA',
   purpleSoft: 'rgba(167, 139, 250, 0.16)',
   pink: '#F472B6',
   warn: '#FBBF24',
@@ -43,19 +131,32 @@ export const colors = {
   dangerDark: '#F43F5E',
   resume: '#10B981',
 
-  // ---- 文字层 ----
-  textPrimary: '#F4F4F5',
-  textSecondary: '#A1A1AA',
-  textBody: '#D4D4D8',
-  textMuted: '#71717A',
+  accentInk: '#34D399',
+  cyanInk: '#22D3EE',
+  purpleInk: '#A78BFA',
+  warnInk: '#FBBF24',
+  dangerInk: '#FB7185',
+  onAccent: '#06251A',
 
-  // ---- 图表色板（全部换到霓虹冷调）----
+  textPrimary: '#E3E3E3',
+  textSecondary: '#C4C7C5',
+  textBody: '#D6D8D7',
+  textMuted: '#9AA0A6',
+  codeBg: '#0B0B0C',
+
+  pill: '#26364F',
+  pillInk: '#8AB4F8',
+
   chartPrompt: '#22D3EE',
   chartCompletion: '#34D399',
   chartBase: '#60A5FA',
   chartCreator: '#FBBF24',
   chartGrid: 'rgba(255, 255, 255, 0.07)',
 } as const;
+
+export type ColorTokens = { -readonly [K in keyof typeof WEB_COLORS]: string };
+
+export const colors: ColorTokens = (isWeb ? WEB_COLORS : NATIVE_COLORS) as ColorTokens;
 
 export const spacing = {
   xs: 4,
