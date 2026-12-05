@@ -18,7 +18,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const TIMEOUT = Number(process.env.APIPAW_E2E_NAV_TIMEOUT || 120000);
-const NEW_INDEX = 'index-de922a83f274ac6462e99e04ea4905a9.js';
+const NEW_INDEX = 'index-68705133ced013a251c93657eb11cfa1.js';
 const SITES = [
   { name: 'pocket', url: 'https://pocket.apipaw.com/', expectOwner: false },
   { name: 'console', url: 'https://console.apipaw.com/', expectOwner: true },
@@ -101,12 +101,13 @@ async function run() {
     );
 
     // ④ 主题切换 + 刷新后保持
+    //    P28.2/P28.3：主题开关在**侧栏底部 ⚙ 设置菜单**里（不再有 ☀/🌙 顶栏按钮）
     const toggle = page.locator('[data-testid="ws-theme-toggle"]');
     if ((await toggle.count()) === 0) {
-      const more = page.locator('[data-testid="ws-topbar-more"]');
-      if ((await more.count()) > 0) {
-        await more.first().click();
-        await page.waitForTimeout(600);
+      const settings = page.locator('[data-testid="ws-settings-toggle"]');
+      if ((await settings.count()) > 0) {
+        await settings.first().click({ timeout: 20000 }).catch(() => {});
+        await page.waitForTimeout(700);
       }
     }
     const toggle2 = page.locator('[data-testid="ws-theme-toggle"]');
@@ -127,10 +128,10 @@ async function run() {
       // 复位为浅色，别把线上用户态留成深色
       const t3 = page.locator('[data-testid="ws-theme-toggle"]');
       if ((await t3.count()) === 0) {
-        const more = page.locator('[data-testid="ws-topbar-more"]');
-        if ((await more.count()) > 0) {
-          await more.first().click();
-          await page.waitForTimeout(600);
+        const settings = page.locator('[data-testid="ws-settings-toggle"]');
+        if ((await settings.count()) > 0) {
+          await settings.first().click({ timeout: 20000 }).catch(() => {});
+          await page.waitForTimeout(700);
         }
       }
       const t4 = page.locator('[data-testid="ws-theme-toggle"]');
