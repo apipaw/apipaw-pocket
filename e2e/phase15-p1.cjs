@@ -554,6 +554,28 @@ async function ensureBalance(apiKey, targetUsd) {
       warn('④b 切换便宜模型', e.message);
     }
 
+    // ⚠️ 阶段二十八补丁 P28.1：黄金记忆开关改为 **opt-in（默认关闭）**
+    //    ⇒ 徽标断言前必须**显式开启**开关，否则后端按契约不注入。
+    const gbToggle = page.locator('[data-testid="playground-golden-boost-toggle"]').first();
+    const gbShown = (await gbToggle.count()) > 0;
+    check(gbShown, '④b-1 黄金记忆开关已渲染', gbShown ? '已渲染' : '未找到');
+    if (gbShown) {
+      const state0 = (await page
+        .locator('[data-testid="playground-golden-boost-state"]')
+        .first()
+        .innerText()
+        .catch(() => '')) || '';
+      check(!state0.includes('✓'), '④b-2 开关默认**关闭**（P28.1 opt-in）', `state="${state0.trim()}"`);
+      await clickSafe(gbToggle, '④b-3 点击开启黄金记忆');
+      await sleep(800);
+      const state1 = (await page
+        .locator('[data-testid="playground-golden-boost-state"]')
+        .first()
+        .innerText()
+        .catch(() => '')) || '';
+      check(state1.includes('✓'), '④b-4 点击后开关开启（✓ 标记出现）', `state="${state1.trim()}"`);
+    }
+
     const answered = await sendChat(page, CURATED_PROMPT);
     const bad4xx = apiLog.filter((r) => r.status >= 400).map((r) => `${r.status} ${r.url}`);
     check(answered, '④c 提问后回答已渲染',
