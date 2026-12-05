@@ -81,6 +81,47 @@ import type { ExportSnippets, ExporterTab } from '../workspace/ExportCodeModal';
 /** 「导出代码」弹窗 —— 懒加载独立 chunk（首屏用不到，别让 entry bundle 背它）。 */
 const LazyExportCodeModal = lazy(() => import('../workspace/ExportCodeModal'));
 
+// ----------------- 阶段二十八补丁 P28.1 · 黄金记忆开关（默认关闭） -----------------
+
+/**
+ * 黄金记忆开关的持久化键（**带版本后缀**）。
+ *
+ * ⚠️ 为什么带版本后缀：旧的默认值是"开"，旧键里可能已经写着 `true` ⇒
+ *    升级后光改默认值没用，老用户刷新还是"开"。所以**换键名**：旧键一律作废，
+ *    新键缺失 ⇒ 默认关闭。
+ */
+const GOLDEN_BOOST_STORAGE_KEY = 'apipaw_golden_boost_v2';
+/** 旧键（无版本后缀）—— 升级后**直接作废并清掉**。 */
+const GOLDEN_BOOST_LEGACY_KEY = 'apipaw_golden_boost';
+
+/**
+ * 读用户的**显式**选择；没有记录 ⇒ **默认关闭**。
+ *
+ * ⚠️ localStorage 是用户可编辑的外部输入 ⇒ 坏数据一律当"没记录"（⇒ 关闭），
+ *    绝不能因为一个脏值就把无关语料又塞回模型。
+ */
+const readGoldenBoostSetting = (): boolean => {
+  if (typeof localStorage === 'undefined') return false;
+  try {
+    localStorage.removeItem(GOLDEN_BOOST_LEGACY_KEY);
+    const raw = localStorage.getItem(GOLDEN_BOOST_STORAGE_KEY);
+    return raw === 'true';
+  } catch (e) {
+    console.warn('[golden-boost] 读取开关状态失败，按关闭处理', e);
+    return false;
+  }
+};
+
+/** 持久化用户的显式选择（隐私模式 / 配额满时只影响持久化，不影响本次会话）。 */
+const writeGoldenBoostSetting = (on: boolean): void => {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(GOLDEN_BOOST_STORAGE_KEY, on ? 'true' : 'false');
+  } catch (e) {
+    console.warn('[golden-boost] 写入开关状态失败（本次会话仍生效）', e);
+  }
+};
+
 // ----------------- 工具函数 -----------------
 
 const stripThinkTags = (text: string): string => text.replace(/<\/?think>/g, '');
@@ -535,8 +576,10 @@ const PlaygroundCard: React.FC = () => {
   const [systemPrompt, setSystemPrompt] = useState('');
   // 阶段五 P3 · 流式开关
   const [streamEnabled, setStreamEnabled] = useState(true);
-  // 阶段十四 P1 · 黄金记忆增强（默认开）
-  const [goldenBoost, setGoldenBoost] = useState(true);
+  // 阶段二十八补丁 P28.1 · 黄金记忆增强（**默认关闭**，需用户主动开启）
+  // ⚠️ 旧默认是 `true` ⇒ 买家问「你好」也会被后端注入 2 条无关的 APIPaw 分账
+  //    语料当 Few-Shot（答非所问）。现在改成 opt-in：默认关，开关状态持久化。
+  const [goldenBoost, setGoldenBoost] = useState(readGoldenBoostSetting);
 
   const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const streamRef = useRef<StreamChatHandle | null>(null);
@@ -1698,7 +1741,11 @@ export OPENAI_API_KEY=paw-sk-xxxxxx`;
 
             <TouchableOpacity
               style={[styles.toolBtn, goldenBoost && styles.toolBtnActive]}
-              onPress={() => setGoldenBoost((v) => !v)}
+              onPress={() => {
+                const next = !goldenBoost;
+                setGoldenBoost(next);
+                writeGoldenBoostSetting(next);
+              }}
               activeOpacity={0.75}
               testID="playground-golden-boost-toggle"
             >
