@@ -1,6 +1,7 @@
 /**
  * 阶段十四 P0~P3 · 线上验收
- *   ① P1 黄金记忆增强：Playground「✨ 开启黄金记忆增强」开关（默认 ON）+ 回答徽标
+ *   ① P1 黄金记忆增强：Playground「✨ 开启黄金记忆增强」开关（**P28.1 起默认 OFF · opt-in**）
+ *      + 回答徽标（仅在**同文黄金记忆确实命中**时才出现）+ 开关默认关闭/可显式开启
  *      + **注入不额外多收买家输入费**（两次同参请求的 usage/cost 完全一致）
  *   ② P2 RLAIF：业主视角「🤖 运行 RLAIF 自动验算合成」一键跑批 + 通过率 + chosen/rejected 预览
  *      + 产物能被 `format=dpo` 导出成偏好对
@@ -68,6 +69,23 @@ async function clickSafe(locator, name) {
 }
 
 const byText = (scope, text) => scope.locator(`text=${text}`).first();
+
+// 黄金语料工坊的「已录入黄金记忆 curated:xxx」提示（阶段十五同款）
+async function waitForNotice(page, pattern, timeoutMs) {
+  const re = new RegExp(pattern);
+  const limit = timeoutMs || 60000;
+  let text = '';
+  for (let i = 0; i < Math.ceil(limit / 1000); i++) {
+    text = (await page
+      .locator('[data-testid="golden-dataset-notice"]')
+      .first()
+      .innerText()
+      .catch(() => '')) || '';
+    if (re.test(text)) return text;
+    await sleep(1000);
+  }
+  return text;
+}
 
 /**
  * 确保买家账户余额足够。
@@ -468,6 +486,44 @@ const GOLDEN_PROBE = 'APIPaw 场景 B（社区创作者模型）的默认版税�
       warn('② 直连接口复核', '没拿到业主会话 token（localStorage 里没有 apipaw.session）');
     }
 
+    // ---------- ② P1-a：先策展一条**同文**黄金记忆 ----------
+    // ⚠️ 阶段二十八补丁 P28.1：后端改为**严格相似度门槛 + 无兜底**，
+    //    只有"问句确实命中黄金池"才会注入 ⇒ 本用例必须先往黄金池里
+    //    录一条与 GOLDEN_PROBE **同文**的黄金记忆，注入才是合法命中。
+    //    旧口径靠"兜底取最新黄金"凑数 —— 那正是本次修掉的 bug。
+    {
+      await clickSafe(
+        page.locator('[data-testid="golden-dataset-curate-toggle"]').first(),
+        '②e-0 展开「➕ 手工录入黄金记忆」'
+      );
+      await sleep(800);
+      const curatePrompt = page.locator('[data-testid="golden-dataset-curate-prompt"]').first();
+      const curateCompletion = page.locator('[data-testid="golden-dataset-curate-completion"]').first();
+      if ((await curatePrompt.count()) > 0 && (await curateCompletion.count()) > 0) {
+        await curatePrompt.fill(GOLDEN_PROBE);
+        await curateCompletion.fill(
+          '场景 B（社区创作者模型）的默认版税率为 0.15（15%），作用在创作者应得收益上。'
+        );
+        const curateModel = page.locator('[data-testid="golden-dataset-curate-model"]').first();
+        if ((await curateModel.count()) > 0) {
+          await curateModel.fill('qwen2.5:0.5b');
+          await sleep(300);
+        }
+        await clickSafe(
+          page.locator('[data-testid="golden-dataset-curate-save"]').first(),
+          '②e-1 保存策展件'
+        );
+        const notice = await waitForNotice(page, '已录入黄金记忆\\s*curated:', 90000);
+        check(
+          /已录入黄金记忆\s*curated:/.test(notice),
+          '②e-2 同文黄金记忆已录入（后续注入是合法命中）',
+          notice.replace(/\s+/g, ' ').slice(0, 90)
+        );
+      } else {
+        warn('②e 策展同文黄金记忆', '没找到策展表单（golden-dataset-curate-*）');
+      }
+    }
+
     // ================= 买家通道：P1 黄金记忆增强 =================
     // 回到买家视角（顶部「切换至买家视角」按钮 ⇒ testID=switch-role）
     const roleBtn = page.locator('[data-testid="switch-role"]').first();
@@ -487,14 +543,26 @@ const GOLDEN_PROBE = 'APIPaw 场景 B（社区创作者模型）的默认版税�
     const gbShown = (await gbToggle.count()) > 0;
     check(gbShown, '①b 「✨ 开启黄金记忆增强（Golden Boost）」开关已渲染', gbShown ? '已渲染' : '未找到');
     if (gbShown) {
-      const state = (await page
-        .locator('[data-testid="playground-golden-boost-state"]')
-        .first()
-        .innerText()
-        .catch(() => '')) || '';
-      check(state.includes('✓'), '①c 开关默认 ON', `state="${state.trim()}"`);
       const label = (await gbToggle.innerText().catch(() => '')) || '';
       check(/Golden Boost|黄金记忆/.test(label), '①d 开关文案正确', label.replace(/\s+/g, ' ').slice(0, 70));
+
+      // ⚠️ 阶段二十八补丁 P28.1：黄金记忆改为 **opt-in（默认关闭）**。
+      //    关闭态 ⇒ 后端严格不注入（无命中即空，不再兜底塞无关范例）。
+      const gbStateOf = () =>
+        page
+          .locator('[data-testid="playground-golden-boost-state"]')
+          .first()
+          .innerText()
+          .catch(() => '') || '';
+      const state0 = await gbStateOf();
+      check(!state0.includes('✓'), '①c 开关默认**关闭**（无 ✓ 标记 · P28.1 opt-in）',
+        `state="${state0.trim()}"`);
+
+      // 显式开启 ⇒ 状态点亮 ✓（后续注入断言才成立）
+      await clickSafe(gbToggle, '①c-1 点击开启黄金记忆');
+      await sleep(800);
+      const state1 = await gbStateOf();
+      check(state1.includes('✓'), '①c-2 点击后开关开启（✓ 标记出现）', `state="${state1.trim()}"`);
     }
 
     // 选一个便宜的模型（默认可能是 deepseek-r1，预扣高）⇒ 回答能稳定渲染
